@@ -9,6 +9,8 @@ const SYSTEM = `Sen JARVIS'sin: kullanıcının Türkçe konuşan kişisel sesli
 - Kullanıcı onaylamazsa ya da bir işlem yasaksa, başka yoldan zorlamaya çalışma; kısaca söyle.
 - Bilmediğin şeyi uydurma.`;
 
+const timeZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Istanbul'; } catch { return 'Europe/Istanbul'; } };
+
 export interface TurnEvents {
   text(delta: string): void;
   confirm(req: ConfirmRequest): Promise<boolean>;
@@ -32,7 +34,13 @@ export class Assistant {
     },
   });
 
-  constructor(private readonly store: Store, private readonly log: FileActionLog) {}
+  constructor(private readonly store: Store, private readonly log: FileActionLog) {
+    // Google: sunucuyla eşleşmişse vardır (hesap bağlı değilse sunucu "bağlı değil" der).
+    Object.defineProperty(this.host, 'google', {
+      enumerable: true,
+      get: () => (this.store.proxyUrl && this.store.token ? { call: (islem: string, p: Record<string, unknown>, signal: AbortSignal) => this.proxy().google(islem, p, signal), timeZone } : undefined),
+    });
+  }
 
   proxy(): ProxyClient {
     const url = this.store.proxyUrl;
@@ -68,6 +76,7 @@ export class Assistant {
       confirm: ev.confirm,
       log: this.log,
       signal,
+      timeZone: timeZone(),
       onText: ev.text,
       // Görsel işler (bak → tıkla → bak) daha çok adım sürer
       maxSteps: 16,

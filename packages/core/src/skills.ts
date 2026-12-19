@@ -29,6 +29,14 @@ export interface Host {
   visual?: VisualAccess;
   /** Görsel modele soru (sunucu üzerinden; görüntü kaydedilmez). */
   vision?(req: { text: string; image: Uint8Array; mime: string }, signal: AbortSignal): Promise<string>;
+  /** Google takvim/görev/Gmail (sunucu üzerinden; anahtarlar sunucuda). Cihaz sunucuyla eşleşmişse vardır. */
+  google?: GoogleAccess;
+}
+
+export interface GoogleAccess {
+  call(islem: string, params: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
+  /** Cihazın saat dilimi (ör. Europe/Istanbul). */
+  timeZone(): string;
 }
 
 export interface RemotePc {
@@ -40,7 +48,7 @@ export interface KeyboardAccess {
   type(text: string, opts: { enter?: boolean }, signal: AbortSignal): Promise<void>;
 }
 
-export type HostCapability = 'openUrl' | 'runCommand' | 'apps' | 'windows' | 'audio' | 'files' | 'clipboard' | 'screenshot' | 'keyboard' | 'pc' | 'visual' | 'vision';
+export type HostCapability = 'openUrl' | 'runCommand' | 'apps' | 'windows' | 'audio' | 'files' | 'clipboard' | 'screenshot' | 'keyboard' | 'pc' | 'visual' | 'vision' | 'google';
 
 /** Yetenek bu cihazda çalışabilir mi (gerekli imkânların hepsi var mı). */
 export function hostSupports(skill: Pick<Skill, 'gerekir'>, host?: Partial<Host>): boolean {
@@ -91,10 +99,24 @@ export interface ToolDef<A = Record<string, unknown>> {
    * onay sorusunu yazar ya da işi hiç yapmaz (refuse). Risk yalnızca YÜKSELTİLEBİLİR: sonuç, aracın kendi riski ile
    * buradaki riskin büyüğüdür.
    */
-  prepare?(args: A, ctx: ToolContext): Promise<{ risk?: Risk; title?: string; refuse?: string }>;
+  prepare?(args: A, ctx: ToolContext): Promise<Prepared>;
+  /**
+   * Tam yetki açık olsa bile HER ZAMAN sorulur (mail/mesaj göndermek gibi geri alınamayan, dışarıya giden işler).
+   */
+  herZamanSor?: boolean;
   /** Varsayılandan (60 sn) uzun sürebilen araçlar için (ör. onay bekleyen uzak komut). */
   timeoutMs?: number;
   run(args: A, ctx: ToolContext): Promise<ToolResult>;
+}
+
+export interface Prepared {
+  risk?: Risk;
+  title?: string;
+  /** Onay penceresinde gösterilecek ayrıntı (ör. mailin metni). Verilmezse parametrelerin özeti gösterilir. */
+  detail?: string;
+  refuse?: string;
+  /** Bu çağrı tam yetkide de sorulsun. */
+  herZamanSor?: boolean;
 }
 
 export interface Skill {

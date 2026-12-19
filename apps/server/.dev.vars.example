@@ -4,3 +4,5 @@ PAIRING_CODE=<en-az-16-karakter-rastgele-bir-kod>
 ABACUS_KEY=<abacus-anahtari>
 GROQ_KEY=<groq-anahtari>
 ELEVENLABS_KEY=<elevenlabs-anahtari>
+GOOGLE_CLIENT_ID=<google-istemci-kimligi>.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=<google-istemci-sirri>

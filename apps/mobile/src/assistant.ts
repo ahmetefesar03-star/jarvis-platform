@@ -1,7 +1,7 @@
 import { fetch as expoFetch } from 'expo/fetch';
 import { hostSupports, ProxyClient, ProxyError, runTurn, StopController, type ChatMessage, type ConfirmRequest, type Settings } from '@jarvis/core';
 import { createRegistry } from '@jarvis/skills';
-import { createMobileHost } from './host';
+import { createMobileHost, deviceTimeZone } from './host';
 import { getProxyUrl, getToken, PhoneActionLog } from './store';
 
 const SYSTEM = `Sen JARVIS'sin: kullanıcının Türkçe konuşan kişisel sesli asistanı. Kullanıcıya "efendim" diye hitap edersin.
@@ -22,7 +22,7 @@ export class Assistant {
   private history: ChatMessage[] = [];
   readonly stop = new StopController();
   readonly registry = createRegistry();
-  readonly host = createMobileHost();
+  readonly host = createMobileHost(() => this.proxy());
   readonly log = new PhoneActionLog();
 
   async proxy(): Promise<ProxyClient> {
@@ -50,6 +50,7 @@ export class Assistant {
       confirm: ev.confirm,
       log: this.log,
       signal,
+      timeZone: deviceTimeZone(),
       onText: ev.text,
     });
     let h = res.messages.slice(-40);

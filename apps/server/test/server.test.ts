@@ -67,7 +67,7 @@ describe('eşleştirme ve kimlik', () => {
   it('/health anahtar göstermez', async () => {
     const t = await (await call('/health')).text();
     expect(t).not.toMatch(/test-abacus|test-groq|test-xi/);
-    expect(JSON.parse(t)).toEqual({ ok: true, chat: true, tts: true, stt: true });
+    expect(JSON.parse(t)).toEqual({ ok: true, chat: true, tts: true, stt: true, google: false });
   });
 });
 

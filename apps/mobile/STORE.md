@@ -28,9 +28,11 @@ JARVIS, `[ad soyad]` tarafından geliştirilen kişisel bir sesli asistandır.
 
 **Bilgisayar bağlantısı (isteğe bağlı):** Telefonu kendi bilgisayarınıza bağlarsanız, "bilgisayarda …" istekleri uçtan uca şifreli olarak bilgisayarınıza iletilir. Sunucu bu mesajların içeriğini göremez; yalnızca iki cihazınız arasında taşır ve saklamaz.
 
+**Google hesabı (isteğe bağlı):** Ayarlar → Google hesabı → "Bağla" ile izin verirseniz JARVIS, siz istediğinizde Google Takvim etkinliklerinizi, Google Görevler listenizi ve Gmail maillerinizi okur; etkinlik/görev ekler ve **yalnızca sizin onayınızla** mail gönderir. Google'ın verdiği yenileme jetonu sunucumuzda şifreli saklanır; mail ve takvim içerikleri sunucuda saklanmaz, yalnızca o anki isteği yanıtlamak için yapay zekâ hizmetine gönderilir. Google verileri reklam için kullanılmaz, satılmaz ve yapay zekâ modellerini eğitmek için kullanılmaz. JARVIS'in Google API'lerinden aldığı verileri kullanması [Google API Hizmetleri Kullanıcı Verileri Politikası](https://developers.google.com/terms/api-services-user-data-policy)'na (Sınırlı Kullanım şartları dahil) uyar. Bağlantıyı Ayarlar → Google hesabı → "Bağlantıyı kes" ile ya da Google hesabınızın güvenlik sayfasından istediğiniz an kaldırabilirsiniz; kesildiğinde jeton sunucudan silinir ve Google'da iptal edilir.
+
 **Toplamadıklarımız:** Konum, rehber, fotoğraflar, reklam kimliği, analiz/izleme verisi. Hesap açmanız gerekmez.
 
-**Üçüncü taraflar:** Abacus.AI, Groq ve ElevenLabs, yalnızca isteğinizi işlemek için veriyi alır; kendi gizlilik politikaları geçerlidir. Verileriniz satılmaz ve reklam için kullanılmaz.
+**Üçüncü taraflar:** Abacus.AI, Groq, ElevenLabs ve (bağlarsanız) Google, yalnızca isteğinizi işlemek için veriyi alır; kendi gizlilik politikaları geçerlidir. Verileriniz satılmaz ve reklam için kullanılmaz.
 
 **Güvenlik:** Tüm bağlantılar HTTPS ile şifrelidir. API anahtarları uygulamada bulunmaz. Kart numarası, IBAN ve şifre gibi bilgiler işlem geçmişinde maskelenir.
 

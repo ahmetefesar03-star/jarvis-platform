@@ -22,6 +22,9 @@ interface JarvisApi {
   onOnay(cb: (p: { id: string; title: string; detail?: string }) => void): () => void;
   onOnayKapat(cb: (p: { id: string }) => void): () => void;
   onDurduruldu(cb: (p: { source: string }) => void): () => void;
+  googleDurum(): Promise<Res<GoogleDurum>>;
+  googleBaglan(): Promise<Res<{ ok?: boolean }>>;
+  googleKes(): Promise<Res<{ ok?: boolean }>>;
   telefonDurum(): Promise<TelefonDurum>;
   telefonEkle(): Promise<Res<{ ok?: boolean }>>;
   telefonOnay(ok: boolean): Promise<unknown>;
@@ -32,6 +35,7 @@ interface JarvisApi {
   onTelefonHata(cb: (p: { msg: string }) => void): () => void;
   onUzak(cb: (p: { tur: 'komut' | 'sonuc' | 'hata'; kimden: string; metin: string }) => void): () => void;
 }
+interface GoogleDurum { bagli?: boolean; esli?: boolean; email?: string }
 interface TelefonDurum { bagli: boolean; esli: boolean; telefonlar: { id: string; name: string; created: string }[] }
 const api = (window as unknown as { jarvis: JarvisApi }).jarvis;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -270,7 +274,7 @@ function renderSettings() {
   }
 }
 
-function openSettings() { renderSettings(); void api.telefonDurum().then(renderPhones); $('settings').hidden = false; }
+function openSettings() { renderSettings(); void api.telefonDurum().then(renderPhones); void refreshGoogle(); $('settings').hidden = false; }
 $('btn-settings').addEventListener('click', openSettings);
 $('settings-close').addEventListener('click', () => { $('settings').hidden = true; });
 $('sens').addEventListener('input', () => { $('sens-val').textContent = $<HTMLInputElement>('sens').value; });
@@ -421,3 +425,34 @@ async function refresh() {
 }
 
 void refresh().then(() => { if (!durum?.paired) openSettings(); });
+
+// ---------- Google hesabı ----------
+let googlePoll = 0;
+async function refreshGoogle(): Promise<GoogleDurum> {
+  const d = await api.googleDurum();
+  const st = $('google-status');
+  if ('error' in d && d.error) st.textContent = d.error;
+  else if (d.esli === false) st.textContent = 'Önce yukarıdan sunucuyla eşleştirin.';
+  else st.textContent = d.bagli ? `Bağlı: ${d.email || 'Google hesabı'}` : 'Bağlı değil.';
+  $('google-disconnect').hidden = !d.bagli;
+  $<HTMLButtonElement>('google-connect').textContent = d.bagli ? 'Yeniden bağla' : 'Bağla';
+  $<HTMLButtonElement>('google-connect').disabled = d.esli === false;
+  return d;
+}
+$('google-connect').addEventListener('click', async () => {
+  const r = await api.googleBaglan();
+  if ('error' in r && r.error) { $('google-status').textContent = r.error; return; }
+  $('google-status').textContent = 'Tarayıcıda Google izin sayfası açıldı; izin verdikten sonra burası kendiliğinden güncellenir…';
+  window.clearInterval(googlePoll);
+  const until = Date.now() + 5 * 60_000;
+  googlePoll = window.setInterval(async () => {
+    const d = await refreshGoogle().catch(() => ({} as GoogleDurum));
+    if (d.bagli || Date.now() > until) window.clearInterval(googlePoll);
+  }, 2500);
+});
+$('google-disconnect').addEventListener('click', async () => {
+  if (!window.confirm('Google bağlantısı kesilsin mi? JARVIS takvim, görev ve maillerinize erişemez.')) return;
+  const r = await api.googleKes();
+  if ('error' in r && r.error) { $('google-status').textContent = r.error; return; }
+  await refreshGoogle();
+});

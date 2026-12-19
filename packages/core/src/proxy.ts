@@ -94,6 +94,33 @@ export class ProxyClient {
     });
   }
 
+  /** Google işlemi (takvim, görevler, Gmail). Sunucu yalnızca kendi izin verdiği sabit işlemleri yapar. */
+  async google(islem: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    if (!/^[a-z-]{3,30}$/.test(islem)) throw new ProxyError('Geçersiz Google işlemi.', 'bad_request');
+    const r = await this.send(`/v1/google/islem/${islem}`, {
+      method: 'POST', headers: await this.headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(params), signal: signal ?? null,
+    });
+    return ((await r.json()) as { sonuc?: unknown }).sonuc;
+  }
+
+  /** Google hesabı bağlı mı. */
+  async googleStatus(): Promise<GoogleStatus> {
+    const r = await this.send('/v1/google/durum', { headers: await this.headers() });
+    return (await r.json()) as GoogleStatus;
+  }
+
+  /** Bağlama sayfasının adresini verir (tarayıcıda açılır). Yalnızca accounts.google.com kabul edilir. */
+  async googleConnectUrl(): Promise<string> {
+    const r = await this.send('/v1/google/baglan', { method: 'POST', headers: await this.headers() });
+    const url = String(((await r.json()) as { url?: string }).url ?? '');
+    if (!isGoogleAuthUrl(url)) throw new ProxyError('Sunucu beklenmeyen bir bağlantı adresi verdi.', 'server');
+    return url;
+  }
+
+  async googleDisconnect(): Promise<void> {
+    await this.send('/v1/google', { method: 'DELETE', headers: await this.headers() });
+  }
+
   /** Konuşmayı yazıya çevirir. */
   async stt(audio: Blob | ArrayBuffer | Uint8Array, mime: string, signal?: AbortSignal): Promise<string> {
     const r = await this.send('/v1/stt', {
@@ -105,6 +132,12 @@ export class ProxyClient {
     const j = (await r.json()) as { text?: string };
     return String(j.text ?? '').trim();
   }
+}
+
+export interface GoogleStatus { bagli: boolean; email?: string; izinler?: { takvim: boolean; gorevler: boolean; mailOku: boolean; mailGonder: boolean } }
+
+export function isGoogleAuthUrl(url: string): boolean {
+  try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'accounts.google.com'; } catch { return false; }
 }
 
 /** OpenAI uyumlu SSE akışını okur. */

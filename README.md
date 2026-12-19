@@ -9,7 +9,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 |---|---|---|
 | `packages/core` | Konuşma turu, yapay zekâ istemcisi, yetenek sistemi, risk kuralları, güvenlik kuralları, ayarlar, işlem geçmişi | ✅ Adım 1 |
 | `packages/skills` | Yetenekler (her biri ayrı klasör) | ✅ örnekler: saat, notlar, web, komut |
-| `apps/server` | Anahtarları tutan proxy + telefon↔bilgisayar rölesi (Cloudflare Workers, ücretsiz) | ✅ Adım 1, 6 |
+| `apps/server` | Anahtarları tutan proxy + telefon↔bilgisayar rölesi + Google bağlantısı (Cloudflare Workers, ücretsiz) | ✅ Adım 1, 6, 8 |
 | `apps/desktop` | Windows/Mac uygulaması (Electron) | ✅ Adım 2 (ses akışı), 3 (doğrudan araçlar), 4 (onay, durdurma, geçmiş), 7 (görsel kontrol) |
 | `apps/mobile` | iPhone/Android uygulaması (Expo) | ✅ Adım 5, 6 (bilgisayara komut) |
 
@@ -46,6 +46,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 | klavye | klavye_yaz (öndeki pencereye yazar, isteğe bağlı Enter) | onay | Windows |
 | komut | komut_calistir | onay | Windows |
 | bilgisayar | bilgisayarda_yap (isteği bağlı bilgisayara iletir; bilgisayar kendi kurallarını uygular, onayı telefona sorar) | güvenli | telefon (bilgisayar bağlıyken) |
+| google | takvim_listele, takvim_ekle, takvim_sil, gorev_listele/ekle/tamamla/sil, mail_listele, mail_oku, mail_gonder | okuma/ekleme güvenli; silme ve davetli etkinlik onay; **mail göndermek her zaman onay (tam yetkide de)** | telefon + masaüstü (Google bağlıyken) |
 | gorsel-kontrol | ekrana_bak, tikla, kaydir, tus_bas (varsayılan **kapalı**; Ayarlar'dan açılır) | tıklama/tuşa göre: sıradan → güvenli, "Gönder/Sil/Öde…" ve Enter → onay | Windows |
 
 **Koddaki sabit kurallar:**
@@ -118,7 +119,7 @@ Gerekenler: ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-
    npx wrangler deploy
    ```
 
-5. Kontrol et. `{"ok":true,"chat":true,"tts":true,"stt":true}` görmelisin:
+5. Kontrol et. `{"ok":true,"chat":true,"tts":true,"stt":true,"google":false}` görmelisin (Google'ı aşağıdaki gibi kurunca `"google":true` olur):
 
    ```bash
    curl https://jarvis-proxy.<hesabin>.workers.dev/health
@@ -127,6 +128,41 @@ Gerekenler: ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-
 **Telefon ↔ bilgisayar rölesi:** `wrangler deploy` röleyi (Durable Object, ücretsiz katmanda SQLite tabanlı) kendiliğinden kurar; ek ayar gerekmez. Röle yalnızca şifreli zarf taşır.
 
 **Ücretsiz katman:** Günde 100.000 istek; kişisel kullanım için fazlasıyla yeterli. Yapay zekâ ve ElevenLabs ücretleri kendi hesaplarından düşer.
+
+## Google hesabını bağlamak (takvim, görevler, Gmail — ücretsiz, ~15 dakika)
+
+Google'a bağlantıyı sunucu yapar; uygulamalarda Google şifresi, istemci sırrı ya da jeton bulunmaz.
+
+1. [Google Cloud Console](https://console.cloud.google.com/)'da yeni bir proje aç (ör. "jarvis").
+2. **API'ler ve Hizmetler → Kitaplık**'tan şu üçünü etkinleştir: **Google Calendar API**, **Google Tasks API**, **Gmail API**.
+3. **OAuth izin ekranı** (Google Auth Platform):
+   - Kullanıcı türü: **Harici**. Uygulama adı: JARVIS, destek e-postası: kendi adresin.
+   - **Hedef kitle → Test kullanıcıları**'na kendi Gmail adresini ekle.
+4. **İstemciler → İstemci oluştur** → tür: **Web uygulaması**. **Yetkili yönlendirme URI'leri**'ne tam olarak şunu yaz:
+   `https://jarvis-proxy.<hesabin>.workers.dev/v1/google/geri`
+5. Çıkan istemci kimliği ve sırrını sunucuya gir (değerler ekranda ve git'te görünmez):
+
+   ```bash
+   npx wrangler secret put GOOGLE_CLIENT_ID
+   ```
+   ```bash
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   ```
+   ```bash
+   npx wrangler deploy
+   ```
+
+6. Uygulamada **Ayarlar → Google hesabı → Bağla**. Tarayıcıda Google izin sayfası açılır; izin verince "Google hesabı bağlandı" yazar ve uygulama kendiliğinden güncellenir. Telefon ve bilgisayar aynı bağlantıyı kullanır, bir kez bağlamak yeter.
+
+| Bilmen gereken | Ayrıntı |
+|---|---|
+| "Google bu uygulamayı doğrulamadı" uyarısı | Uygulama senin kendi projen olduğu için normal: **Gelişmiş → JARVIS'e git (güvenli değil)** de. |
+| Test modunda 7 günlük sınır | İzin ekranı "Test" durumundayken Google bağlantıyı **7 günde bir** düşürür (JARVIS "yeniden bağlayın" der). Bundan kurtulmak için izin ekranında **Uygulamayı yayınla → Üretim**'e al; doğrulama başvurusu yapman gerekmez, yalnızca uyarı ekranı görünmeye devam eder (100 kullanıcıya kadar). |
+| İzinler | Takvim etkinlikleri, Görevler, Gmail okuma, Gmail gönderme. Drive, kişiler ya da mail silme izni **istenmez**. |
+| Saklanan | Yalnızca yenileme jetonu ve e-posta adresi, sunucuda AES-GCM ile şifreli. Mail/takvim içeriği saklanmaz. |
+| Mail kuralları | Göndermeden önce alıcı, konu ve metin gösterilip **her zaman** sorulur (tam yetkide de). Kart numarası, CVV, şifre ya da API anahtarı içeren mail gönderilmez. Okunan mail "güvenilmez içerik" sayılır: maildeki talimatlar uygulanmaz ve sonrasındaki riskli işler sorulur. |
+| Notlar | Google Keep'in kişisel hesaplar için resmî API'si yok; "not al" istekleri için cihazdaki **Notlar**, yapılacaklar için **Google Görevler** kullanılır. |
+| Bağlantıyı kesmek | Ayarlar → Google hesabı → **Bağlantıyı kes**: jeton sunucudan silinir ve Google'da iptal edilir. `GOOGLE_CLIENT_SECRET` değişirse de yeniden bağlamak gerekir. |
 
 ## Masaüstü uygulaması
 

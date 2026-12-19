@@ -1,6 +1,7 @@
 import type { Env } from './env.js';
 import { randomToken, safeEqual, sha256Hex } from './crypto.js';
 import { allow } from './limits.js';
+import { googleRoute } from './google.js';
 
 export { Relay } from './relay.js';
 
@@ -42,9 +43,14 @@ async function route(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
   const p = url.pathname;
   if (p === '/health' && req.method === 'GET') {
-    return json(200, { ok: true, chat: Boolean(env.ABACUS_KEY || env.GROQ_KEY), tts: Boolean(env.ELEVENLABS_KEY), stt: Boolean(env.GROQ_KEY || env.ELEVENLABS_KEY) });
+    return json(200, { ok: true, chat: Boolean(env.ABACUS_KEY || env.GROQ_KEY), tts: Boolean(env.ELEVENLABS_KEY), stt: Boolean(env.GROQ_KEY || env.ELEVENLABS_KEY), google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) });
   }
   if (p === '/v1/devices' && req.method === 'POST') return pairDevice(req, env);
+  // Google'ın tarayıcıyı geri yönlendirdiği adres: cihaz jetonu yok, tek kullanımlık "state" ile doğrulanır.
+  if (p === '/v1/google/geri' && req.method === 'GET') {
+    if (!allow('ggeri:' + (req.headers.get('CF-Connecting-IP') || 'yerel'), 10)) return fail(429, 'Çok fazla deneme.');
+    return (await googleRoute(req, env, url, null))!;
+  }
 
   const dev = await authenticate(req, env);
   if (!dev) return fail(401, 'Cihaz jetonu geçersiz. Uygulamayı sunucuyla yeniden eşleştirin.');
@@ -59,6 +65,8 @@ async function route(req: Request, env: Env): Promise<Response> {
   if (p === '/v1/chat' && req.method === 'POST') return chat(req, env);
   if (p === '/v1/tts' && req.method === 'POST') return tts(req, env);
   if (p === '/v1/stt' && req.method === 'POST') return stt(req, env);
+  const gr = await googleRoute(req, env, url, dev.hash);
+  if (gr) return gr;
   return fail(404, 'Bulunamadı.');
 }
 

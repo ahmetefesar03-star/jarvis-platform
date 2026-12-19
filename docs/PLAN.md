@@ -9,7 +9,7 @@
 | 5 | Mobil uygulama (Expo, EAS Build/Update, app.json, eas.json, STORE.md) | ✅ |
 | 6 | Telefondan bilgisayara komut (Durable Object röle, eşleştirme, uçtan uca şifreleme) | ✅ |
 | 7 | Görsel kontrol (ekran görüntüsü + görsel model + fare/klavye) | ✅ |
-| 8 | Takvim, notlar, mail (Google) | ⏳ |
+| 8 | Takvim, görevler, mail (Google Takvim, Google Görevler, Gmail) | ✅ |
 
 ## Kararlar
 
@@ -21,4 +21,6 @@
 | Proxy | Cloudflare Workers | Ücretsiz, WebSocket ve Durable Objects destekli, gizli değişken yönetimi var |
 | Beyin | Abacus (ana) → Groq (yedek) | Mevcut abonelik |
 | Ses | ElevenLabs (TTS), Groq Whisper → ElevenLabs Scribe (STT) | |
-| Tam yetki | Var, varsayılan kapalı | Yasak işler ve banka/şifre kuralı her durumda geçerli |
+| Tam yetki | Var, varsayılan kapalı | Yasak işler ve banka/şifre kuralı her durumda geçerli; mail göndermek her zaman sorulur |
+| Google notları | Google Görevler | Google Keep'in kişisel hesaplar için resmî API'si yok; cihazdaki "Notlar" yeteneği de duruyor |
+| Google bağlantısı | Sunucu tarafı OAuth (PKCE) | İstemci sırrı ve yenileme jetonu uygulamalarda değil sunucuda; telefon ve bilgisayar aynı hesabı kullanır |

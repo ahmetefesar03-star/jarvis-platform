@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
-import { Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { ProxyClient, type ActionEntry, type PairSas, type Settings, type WakeMethod } from '@jarvis/core';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import * as Linking from 'expo-linking';
+import { Alert, AppState, FlatList, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ProxyClient, ProxyError, type ActionEntry, type GoogleStatus, type PairSas, type Settings, type WakeMethod } from '@jarvis/core';
 import { pcRemote } from './remote';
 import type { SkillInfo } from './assistant';
 import { netFetch } from './assistant';
-import { clearPairing, getToken, PhoneActionLog, saveSettings, savePairing, validProxyUrl } from './store';
+import { clearPairing, getProxyUrl, getToken, PhoneActionLog, saveSettings, savePairing, validProxyUrl } from './store';
 import { C } from './theme';
 
 const RISK: Record<string, string> = { guvenli: 'güvenli', onay: 'onay gerekir', yasak: 'yasak' };
@@ -90,6 +91,8 @@ export function SettingsSheet(p: {
             <Text style={s.small}>Anahtarlar telefonda değil, sunucuda durur. Telefon yalnızca cihaz jetonunu güvenli depoda saklar.</Text>
           </Section>
 
+          <GoogleSection paired={p.paired} notify={p.notify} />
+
           <PcSection paired={p.paired} notify={p.notify} />
 
           <Section title="Ses">
@@ -134,6 +137,59 @@ export function SettingsSheet(p: {
         </ScrollView>
       </View>
     </Modal>
+  );
+}
+
+/* ---------- Google hesabı ---------- */
+
+async function proxyClient(): Promise<ProxyClient> {
+  const url = await getProxyUrl();
+  if (!url) throw new ProxyError('Sunucu adresi ayarlı değil.', 'auth');
+  return new ProxyClient({ baseUrl: url, token: getToken, fetch: netFetch });
+}
+
+function GoogleSection({ paired, notify }: { paired: boolean; notify(t: string, ms?: number): void }) {
+  const [st, setSt] = useState<GoogleStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const waiting = useRef(false);
+  const note = useRef(notify);
+  note.current = notify;
+  const refresh = useCallback(async () => {
+    if (!paired) return;
+    try { const g = await (await proxyClient()).googleStatus(); setSt(g); if (g.bagli && waiting.current) { waiting.current = false; note.current(`Google bağlandı: ${g.email ?? ''}`, 3500); } }
+    catch (e) { note.current(String((e as Error).message ?? e)); }
+  }, [paired]);
+  useEffect(() => { void refresh(); }, [refresh]);
+  // Tarayıcıdan uygulamaya dönünce durumu yenile
+  useEffect(() => { const sub = AppState.addEventListener('change', (a) => { if (a === 'active' && waiting.current) void refresh(); }); return () => sub.remove(); }, [refresh]);
+
+  async function connect() {
+    setBusy(true);
+    try {
+      const url = await (await proxyClient()).googleConnectUrl(); // yalnızca accounts.google.com
+      waiting.current = true;
+      await Linking.openURL(url);
+    } catch (e) { notify(String((e as Error).message ?? e)); } finally { setBusy(false); }
+  }
+  function disconnect() {
+    Alert.alert('Google bağlantısı kesilsin mi?', 'JARVIS takvim, görev ve maillerinize erişemez.', [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: 'Kes', style: 'destructive', onPress: async () => { try { await (await proxyClient()).googleDisconnect(); await refresh(); } catch (e) { notify(String((e as Error).message ?? e)); } } },
+    ]);
+  }
+  return (
+    <Section title="Google hesabı">
+      {!paired ? <Text style={s.muted}>Önce yukarıdan sunucuyla eşleştirin.</Text> : (
+        <>
+          <Text style={s.fg}>{st?.bagli ? `Bağlı: ${st.email || 'Google hesabı'}` : 'Bağlı değil.'}</Text>
+          <View style={s.row}>
+            <Btn label={busy ? 'Açılıyor…' : st?.bagli ? 'Yeniden bağla' : 'Bağla'} onPress={connect} disabled={busy} primary={!st?.bagli} />
+            {st?.bagli && <Btn label="Bağlantıyı kes" onPress={disconnect} />}
+          </View>
+        </>
+      )}
+      <Text style={s.small}>Takvim, Google Görevler ve Gmail için. İzin sunucuda saklanır; telefonda Google şifresi ya da anahtarı tutulmaz. Mail göndermek her zaman sorulur.</Text>
+    </Section>
   );
 }
 

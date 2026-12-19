@@ -110,6 +110,18 @@ function registerIpc() {
   handle('telefon-ekle', () => remote.startPairing());
   handle('telefon-onay', (a: { ok?: boolean }) => { remote.answerPair(a?.ok === true); return { ok: true }; });
   handle('telefon-kaldir', (a: { id?: string }) => { remote.remove(String(a?.id ?? '')); return { ok: true }; });
+  handle('google-durum', async () => (store.proxyUrl && store.token ? assistant.proxy().googleStatus() : { bagli: false, esli: false }));
+  handle('google-baglan', async () => {
+    const url = await assistant.proxy().googleConnectUrl(); // yalnızca https://accounts.google.com kabul edilir
+    await shell.openExternal(url);
+    log.append({ ts: new Date().toISOString(), skill: 'sistem', tool: 'google_baglan', args: 'tarayıcıda Google izin sayfası açıldı', decision: 'calistir', ok: true });
+    return { ok: true };
+  });
+  handle('google-kes', async () => {
+    await assistant.proxy().googleDisconnect();
+    log.append({ ts: new Date().toISOString(), skill: 'sistem', tool: 'google_kes', args: 'Google bağlantısı kaldırıldı', decision: 'calistir', ok: true });
+    return { ok: true };
+  });
   handle('ayar-kaydet', (s: unknown) => ({ settings: store.saveSettings(s) }));
   handle('sor', async (a: { text?: string }) => {
     const text = String(a?.text ?? '').trim().slice(0, 4000);

@@ -18,10 +18,12 @@ import ekranGoruntusu from './ekran-goruntusu/index.js';
 import klavye from './klavye/index.js';
 import bilgisayar from './bilgisayar/index.js';
 import gorsel from './gorsel/index.js';
+import google from './google/index.js';
 
 export const ALL_SKILLS: readonly Skill[] = [
   saat,
   notlar,
+  google,
   web,
   uygulama,
   pencere,

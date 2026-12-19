@@ -15,6 +15,9 @@ export interface Env {
   ABACUS_KEY?: string;
   GROQ_KEY?: string;
   ELEVENLABS_KEY?: string;
+  /** Google OAuth istemcisi (Adım 8). Sır yenileme jetonunu şifrelemekte de kullanılır. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
   // Gizli olmayan ayarlar (wrangler.toml [vars])
   CHAT_MODEL?: string;
   VISION_MODEL?: string;
@@ -22,8 +25,13 @@ export interface Env {
   STT_MODEL?: string;
   TTS_MODEL?: string;
   ALLOWED_ORIGINS?: string;
+  /** Sunucunun herkese açık adresi (Google yönlendirme adresi için); boşsa isteğin adresi kullanılır. */
+  PUBLIC_URL?: string;
   // Yalnızca testler için: dış servis adresleri
   ABACUS_URL?: string;
   GROQ_URL?: string;
   ELEVENLABS_URL?: string;
+  GOOGLE_OAUTH_URL?: string;
+  GOOGLE_API_URL?: string;
+  GOOGLE_AUTH_URL?: string;
 }
