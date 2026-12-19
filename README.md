@@ -10,7 +10,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 | `packages/core` | Konuşma turu, yapay zekâ istemcisi, yetenek sistemi, risk kuralları, güvenlik kuralları, ayarlar, işlem geçmişi | ✅ Adım 1 |
 | `packages/skills` | Yetenekler (her biri ayrı klasör) | ✅ örnekler: saat, notlar, web, komut |
 | `apps/server` | Anahtarları tutan proxy (Cloudflare Workers, ücretsiz) | ✅ Adım 1 |
-| `apps/desktop` | Windows/Mac uygulaması (Electron) | ✅ Adım 2 (ses akışı), 3 (doğrudan araçlar) · ⏳ 4, 7 |
+| `apps/desktop` | Windows/Mac uygulaması (Electron) | ✅ Adım 2 (ses akışı), 3 (doğrudan araçlar), 4 (onay, durdurma, geçmiş) · ⏳ 7 |
 | `apps/mobile` | iPhone/Android uygulaması (Expo) | ⏳ Adım 5–6 |
 
 ## Güvenlik ilkeleri
@@ -43,6 +43,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 | dosya | dosya_ara, dosya_ac · dosya_sil (geri dönüşüm kutusuna) | güvenli · onay | masaüstü |
 | pano | pano_oku (kart/IBAN/şifre gizlenir), panoya_yaz | güvenli | masaüstü |
 | ekran-goruntusu | ekran_goruntusu_al (yalnızca kaydeder, hiçbir yere göndermez) | güvenli | masaüstü |
+| klavye | klavye_yaz (öndeki pencereye yazar, isteğe bağlı Enter) | onay | Windows |
 | komut | komut_calistir | onay | Windows |
 
 **Koddaki sabit kurallar:**
@@ -50,6 +51,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 - Silme yalnızca kullanıcı klasörlerinde yapılır; ana klasörler, AppData ve sistem klasörleri silinmez.
 - Sistem işlemleri (explorer, svchost…) ve JARVIS'in kendisi kapatılmaz.
 - Panodan okunan metin "dış içerik" sayılır: içinde "dosyaları sil" yazsa bile, tam yetki açık olsa da silme sorulur.
+- **Şifre, kart ve banka sayfalarında asla yazmaz** (`packages/core/src/agent.ts` + `safety.ts`): klavyeyle yazan her araç, onaydan sonra ve yazmadan hemen önce denetlenir. Odaktaki alan şifre kutusuysa, tarayıcıda banka/ödeme sitesi açıksa, pencere başlığı internet şubesi/ödeme gösteriyorsa ya da yazılacak metinde kart/IBAN/TC kimlik/şifre varsa yazılmaz. Öndeki pencere denetlenemiyorsa da yazılmaz. Tam yetki bu kuralı kaldırmaz.
 - Cihazda olmayan imkânın araçları (ör. Mac'te henüz pencere yönetimi) yapay zekâya hiç gösterilmez.
 
 ## Yeni yetenek eklemek
@@ -136,7 +138,11 @@ npm run start -w @jarvis/desktop
 
 **Kullanım:** iki alkış, Boşluk tuşu ya da **KONUŞ** → konuşun → JARVIS cümle cümle sesli cevap verir, ardından bir kez daha dinler; ses gelmezse uyur. "Teşekkürler / tamam / bu kadar" deyince de uyur. Alttaki kutuya yazarak da sorabilirsiniz.
 
-**Acil durdurma:** `Ctrl+Alt+End` (uygulama arkada olsa bile) ya da **■ DURDUR** — konuşmayı, sesi, çalışan komutu ve bekleyen onayı anında keser.
+**Onay:** Onay gereken işte JARVIS ne yapacağını söyler ve pencerede gösterir. "Evet / tamam / olur" ya da "hayır / vazgeç / iptal" diyerek ya da tıklayarak cevaplanır. Şartlı cevaplar ("evet ama önce…") onay sayılmaz; 60 saniye cevap gelmezse işlem yapılmaz.
+
+**Acil durdurma:** `Ctrl+Alt+End` (uygulama arkada olsa bile) ya da **■ DURDUR** — yapay zekâ cevabını, sesi, çalışan komutu/aracı ve bekleyen onayı anında keser.
+
+**İşlem geçmişi:** Her araç çalışması, onay cevabı, red ve durdurma zaman damgasıyla `islem-gecmisi.jsonl` dosyasına yazılır (kart/IBAN/şifre maskelenir; 5 MB'ta eskisi ayrı dosyaya alınır). GEÇMİŞ ekranında süzülüp aranabilir.
 
 **Kurulum dosyası ve otomatik güncelleme:** GitHub'da **Releases → Draft a new release**, etiket `v0.2.0` gibi → **Publish**. `Masaüstü sürümü` iş akışı `JARVIS-Kurulum-0.2.0.exe` dosyasını derleyip sürüme ekler. Kurulu uygulama açılışta yeni sürümü bulur, indirir, kapatınca kurar.
 

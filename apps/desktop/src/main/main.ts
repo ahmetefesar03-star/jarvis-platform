@@ -110,7 +110,8 @@ function registerIpc() {
   handle('onay-cevap', (a: { id?: string; ok?: boolean }) => { pendingConfirms.get(String(a?.id))?.(a?.ok === true); return { ok: true }; });
   handle('durdur', () => { stopEverything('arayüz'); return { ok: true }; });
   handle('unut', () => { assistant.forget(); return { ok: true }; });
-  handle('gecmis', () => ({ entries: log.recent(100) }));
+  handle('gecmis', () => ({ entries: log.recent(500) }));
+  handle('gecmis-klasoru', () => { shell.showItemInFolder(log.file); return { ok: true }; });
 }
 
 function serveRenderer() {

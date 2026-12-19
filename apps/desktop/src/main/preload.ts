@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   durdur: () => ipcRenderer.invoke('durdur'),
   unut: () => ipcRenderer.invoke('unut'),
   gecmis: () => ipcRenderer.invoke('gecmis'),
+  gecmisKlasoru: () => ipcRenderer.invoke('gecmis-klasoru'),
   onMetin: on('metin'),
   onOnay: on('onay'),
   onOnayKapat: on('onay-kapat'),

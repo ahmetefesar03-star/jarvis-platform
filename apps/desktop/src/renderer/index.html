@@ -39,6 +39,7 @@
       <p class="kicker">ONAY GEREKİYOR</p>
       <h2 id="confirm-title"></h2>
       <pre id="confirm-detail"></pre>
+      <p id="confirm-hint" class="help"></p>
       <div class="row">
         <button id="confirm-no" type="button">Hayır</button>
         <button id="confirm-yes" type="button" class="primary">Evet, yap</button>
@@ -83,6 +84,13 @@
   <div id="history" class="modal" role="dialog" aria-labelledby="history-title" hidden>
     <div class="card wide">
       <div class="row head"><h2 id="history-title">İşlem geçmişi</h2><button id="history-close" class="link" type="button">KAPAT</button></div>
+      <div class="row">
+        <select id="history-filter" aria-label="Süzgeç">
+          <option value="hepsi">Hepsi</option><option value="onay">Onay istenenler</option><option value="red">Reddedilen / durdurulan</option><option value="hata">Hatalar</option>
+        </select>
+        <input id="history-search" type="search" placeholder="Ara…" aria-label="Geçmişte ara">
+        <button id="history-folder" type="button">Dosyayı göster</button>
+      </div>
       <ol id="history-list" class="history"></ol>
     </div>
   </div>

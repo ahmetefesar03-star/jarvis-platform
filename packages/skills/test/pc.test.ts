@@ -200,4 +200,37 @@ describe('bilgisayar araçları', () => {
     expect(names).not.toContain('pencere_islem');
     expect(names).not.toContain('uygulama_ac');
   });
+
+  describe('klavye ve banka/şifre kuralı', () => {
+    const typeScript = (metin: string) => [
+      { text: '', toolCalls: [{ id: 'k', type: 'function' as const, function: { name: 'klavye_yaz', arguments: JSON.stringify({ metin }) } }] },
+      { text: 'tamam', toolCalls: [] },
+    ];
+    async function attempt(focus: object | null, metin = 'merhaba', settings = { ...DEFAULT_SETTINGS, fullAccess: true }) {
+      const { host } = fakeHost();
+      const typed: string[] = [];
+      const h: Host = { ...host, keyboard: { type: async (t) => { typed.push(t); } }, focusInfo: focus ? async () => focus : undefined };
+      const log = new MemoryActionLog();
+      const script = typeScript(metin);
+      await runTurn({ userText: 'yaz', system: '', registry, host: h, settings, proxy: { chat: async () => script.shift()! }, confirm: async () => true, log, signal });
+      return { typed, entry: log.entries.at(-1)! };
+    }
+    it('normal pencereye yazar', async () => {
+      expect((await attempt({ app: 'notepad', title: 'Adsız - Not Defteri' })).typed).toEqual(['merhaba']);
+    });
+    it('banka sitesinde, şifre kutusunda, kart numarasında tam yetkide bile yazmaz ve kaydeder', async () => {
+      for (const [focus, metin] of [[{ app: 'chrome', url: 'https://internetsubesi.garanti.com.tr' }, 'merhaba'], [{ app: 'chrome', fieldIsPassword: true }, 'merhaba'], [{ app: 'notepad' }, '4111 1111 1111 1111']] as const) {
+        const r = await attempt(focus, metin);
+        expect(r.typed).toEqual([]);
+        expect(r.entry).toMatchObject({ tool: 'klavye_yaz', decision: 'reddet', ok: false });
+        expect(r.entry.result).toMatch(/^yazma kuralı/);
+      }
+    });
+    it('öndeki pencere denetlenemiyorsa yazmaz', async () => {
+      expect((await attempt(null)).typed).toEqual([]);
+    });
+    it('klavye her seferinde onay ister (tam yetki kapalıyken)', () => {
+      expect(registry.find('klavye_yaz')!.risk).toBe('onay');
+    });
+  });
 });

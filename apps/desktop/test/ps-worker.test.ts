@@ -65,5 +65,7 @@ describe.skipIf(!exe)('PowerShell köprüsü', () => {
     expect(running === null || Array.isArray(running)).toBe(true);
     const index = await w.run<string>(PS.APP_INDEX, {}, { timeoutMs: 90_000 });
     expect(index).toMatch(/^[SLDPG]\|/m);
+    const focus = await w.run<{ app: string; password: boolean; self: boolean }>(PS.FOCUS, { self: process.pid }, { timeoutMs: 30_000 });
+    expect(typeof focus.password).toBe('boolean');
   }, 120_000);
 });

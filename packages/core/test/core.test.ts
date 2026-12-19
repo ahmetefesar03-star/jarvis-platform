@@ -191,3 +191,18 @@ describe('cümle bölücü', () => {
     expect(got).toEqual(['Merhaba efendim.', 'Dr. Ali geldi!', 'Fiyat 3.5 TL oldu.', 'Son']);
   });
 });
+
+import { parseYesNo, canType as canType2 } from '../src/safety.js';
+describe('sesli onay', () => {
+  it('evet/hayır cevaplarını anlar, şartlı ya da karışık cevapta karar vermez', () => {
+    for (const t of ['Evet.', 'evet yap', 'tamam', 'olur devam et', 'onaylıyorum', 'Aynen öyle']) expect([t, parseYesNo(t)]).toEqual([t, 'evet']);
+    for (const t of ['Hayır.', 'yapma', 'vazgeç', 'iptal', 'istemiyorum', 'dur bekle', 'sakın']) expect([t, parseYesNo(t)]).toEqual([t, 'hayir']);
+    for (const t of ['', 'evet ama önce kaydet', 'evet hayır', 'bilmiyorum', 'hava nasıl']) expect([t, parseYesNo(t)]).toEqual([t, null]);
+  });
+  it('yazma kuralı: banka sitesi, şifre kutusu, kart numarası', () => {
+    expect(canType2({ app: 'chrome', url: 'https://www.isbank.com.tr/giris' }, 'merhaba').ok).toBe(false);
+    expect(canType2({ app: 'notepad', fieldIsPassword: true }, 'merhaba').ok).toBe(false);
+    expect(canType2({ app: 'notepad', title: 'Adsız - Not Defteri' }, '4111 1111 1111 1111').ok).toBe(false);
+    expect(canType2({ app: 'notepad', title: 'Adsız - Not Defteri' }, 'alışveriş listesi').ok).toBe(true);
+  });
+});

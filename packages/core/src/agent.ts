@@ -3,6 +3,7 @@ import type { Settings } from './settings.js';
 import { hostSupports, type Host, type SkillRegistry, type ToolResult } from './skills.js';
 import type { ProxyClient } from './proxy.js';
 import { decide } from './policy.js';
+import { canType } from './safety.js';
 import { summarizeArgs, type ActionLog } from './actionlog.js';
 
 export interface ConfirmRequest {
@@ -70,6 +71,8 @@ export async function runTurn(o: TurnOptions): Promise<TurnResult> {
   messages.push({ role: 'assistant', content: text });
   return { text, messages: messages.slice(1), steps: maxSteps };
 
+  function typingAllowed(fn: (a: any) => string, args: unknown) { return typingAllowedFor(o.host, fn, args); }
+
   async function runOne(name: string, rawArgs: string): Promise<ToolResult> {
     const ts = new Date().toISOString();
     const found = o.registry.find(name);
@@ -94,6 +97,14 @@ export async function runTurn(o: TurnOptions): Promise<TurnResult> {
         return { ok: false, error: 'Kullanıcı bu işlemi onaylamadı; yapılmadı. Başka yoldan deneme.' };
       }
     }
+    // Sabit kural: şifre, kart ve banka sayfalarında asla yazma. Onaydan SONRA (kullanıcı bu arada pencere değiştirmiş olabilir) denetlenir.
+    if (found.tool.typesText) {
+      const verdict = await typingAllowed(found.tool.typesText, args);
+      if (!verdict.ok) {
+        await o.log.append({ ...base, decision: 'reddet', ...(approved !== undefined ? { approved } : {}), ok: false, result: `yazma kuralı: ${verdict.reason}` });
+        return { ok: false, error: `Güvenlik kuralı: ${verdict.reason} Bu yüzden yazı yazılmadı. Kullanıcıya söyle; başka yoldan deneme.` };
+      }
+    }
     const t0 = Date.now();
     const ac = new AbortController();
     const onAbort = () => ac.abort();
@@ -116,6 +127,16 @@ export async function runTurn(o: TurnOptions): Promise<TurnResult> {
     check();
     return out;
   }
+}
+
+/** Odak bilinemiyorsa yazmaz (kural "asla" olduğu için güvenli taraf seçilir). */
+async function typingAllowedFor(host: Host, fn: (a: any) => string, args: unknown): Promise<{ ok: boolean; reason?: string }> {
+  let text: string;
+  try { text = String(fn(args) ?? ''); } catch { return { ok: false, reason: 'Yazılacak metin okunamadı.' }; }
+  if (!host.focusInfo) return { ok: false, reason: 'Öndeki pencere denetlenemiyor.' };
+  let focus;
+  try { focus = await host.focusInfo(); } catch { return { ok: false, reason: 'Öndeki pencere denetlenemedi.' }; }
+  return canType(focus, text);
 }
 
 function safeDescribe(fn: (a: any) => string, args: unknown): string {

@@ -15,6 +15,7 @@ import muzik from './muzik/index.js';
 import dosya from './dosya/index.js';
 import pano from './pano/index.js';
 import ekranGoruntusu from './ekran-goruntusu/index.js';
+import klavye from './klavye/index.js';
 
 export const ALL_SKILLS: readonly Skill[] = [
   saat,
@@ -27,6 +28,7 @@ export const ALL_SKILLS: readonly Skill[] = [
   dosya,
   pano,
   ekranGoruntusu,
+  klavye,
   komut,
 ];
 

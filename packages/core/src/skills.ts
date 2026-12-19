@@ -21,9 +21,15 @@ export interface Host {
   files?: FileAccess;
   clipboard?: ClipboardAccess;
   screenshot?: ScreenshotAccess;
+  /** Öndeki pencereye klavyeyle yazar. Çağırmadan önce çekirdek banka/şifre kuralını denetler. */
+  keyboard?: KeyboardAccess;
 }
 
-export type HostCapability = 'openUrl' | 'runCommand' | 'apps' | 'windows' | 'audio' | 'files' | 'clipboard' | 'screenshot';
+export interface KeyboardAccess {
+  type(text: string, opts: { enter?: boolean }, signal: AbortSignal): Promise<void>;
+}
+
+export type HostCapability = 'openUrl' | 'runCommand' | 'apps' | 'windows' | 'audio' | 'files' | 'clipboard' | 'screenshot' | 'keyboard';
 
 /** Yetenek bu cihazda çalışabilir mi (gerekli imkânların hepsi var mı). */
 export function hostSupports(skill: Pick<Skill, 'gerekir'>, host?: Partial<Host>): boolean {
@@ -62,6 +68,11 @@ export interface ToolDef<A = Record<string, unknown>> {
   risk?: Risk;
   /** Onay sorusunda kullanıcıya okunacak cümle: "Masaüstündeki rapor.docx silinsin mi?" */
   describe?(args: A): string;
+  /**
+   * Araç klavyeyle yazı yazıyorsa, yazılacak metni döndürür. Çekirdek bunu görünce, aracı çalıştırmadan hemen önce
+   * odaktaki pencereyi denetler: şifre kutusu, kart bilgisi, banka/ödeme sayfası ise ASLA yazmaz (tam yetkide de).
+   */
+  typesText?(args: A): string;
   /** Sonucu dış içerik mi (web sayfası, e-posta, ekran yazısı)? Öyleyse bu turdaki sonraki riskli işler her durumda sorulur. */
   taints?: boolean;
   run(args: A, ctx: ToolContext): Promise<ToolResult>;

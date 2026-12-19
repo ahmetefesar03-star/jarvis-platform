@@ -1,5 +1,5 @@
 import { app, safeStorage } from 'electron';
-import { mkdirSync, readFileSync, renameSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseSettings, type ActionEntry, type ActionLog, type KeyValueStore, type Settings } from '@jarvis/core';
 
@@ -67,8 +67,12 @@ export class FileKV implements KeyValueStore {
 /** İşlem geçmişi: her satır bir JSON (zaman damgası, yetenek, araç, karar, sonuç). */
 export class FileActionLog implements ActionLog {
   readonly file = join(dataDir(), 'islem-gecmisi.jsonl');
-  append(e: ActionEntry) { appendFileSync(this.file, JSON.stringify(e) + '\n'); }
+  append(e: ActionEntry) {
+    // 5 MB'ı geçince eskisi "islem-gecmisi.1.jsonl" olur (bir önceki silinir): dosya sınırsız büyümez
+    try { if (statSync(this.file).size > 5_000_000) renameSync(this.file, this.file.replace(/\.jsonl$/, '.1.jsonl')); } catch { /* yok */ }
+    appendFileSync(this.file, JSON.stringify(e) + '\n');
+  }
   recent(n = 100): ActionEntry[] {
-    try { return readFileSync(this.file, 'utf8').trim().split('\n').filter(Boolean).slice(-n).map((l) => JSON.parse(l) as ActionEntry).reverse(); } catch { return []; }
+    try { return readFileSync(this.file, 'utf8').trim().split('\n').filter(Boolean).slice(-n).flatMap((l) => { try { return [JSON.parse(l) as ActionEntry]; } catch { return []; } }).reverse(); } catch { return []; }
   }
 }

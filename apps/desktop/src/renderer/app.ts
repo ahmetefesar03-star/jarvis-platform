@@ -1,4 +1,4 @@
-import { SentenceSplitter, StateMachine, type AssistantState, type ActionEntry } from '@jarvis/core';
+import { parseYesNo, SentenceSplitter, StateMachine, type AssistantState, type ActionEntry } from '@jarvis/core';
 import { Orb } from './orb.js';
 import { Microphone, Speaker } from './audio.js';
 
@@ -17,6 +17,7 @@ interface JarvisApi {
   durdur(): Promise<unknown>;
   unut(): Promise<unknown>;
   gecmis(): Promise<{ entries: ActionEntry[] }>;
+  gecmisKlasoru(): Promise<unknown>;
   onMetin(cb: (d: string) => void): () => void;
   onOnay(cb: (p: { id: string; title: string; detail?: string }) => void): () => void;
   onOnayKapat(cb: (p: { id: string }) => void): () => void;
@@ -159,24 +160,63 @@ document.addEventListener('keydown', (e) => {
 });
 mic.onDoubleClap = () => { if (!session && !anyModalOpen()) void wake(); };
 
-/* ---------- Onay penceresi ---------- */
+/* ---------- Onay penceresi (tıklama ya da sesle "evet/hayır") ---------- */
 
 let confirmId: string | null = null;
+let confirmCtl: AbortController | null = null;
+const confirmHint = (t: string) => { $('confirm-hint').textContent = t; };
+
 api.onOnay((p) => {
+  confirmCtl?.abort();
   confirmId = p.id;
   $('confirm-title').textContent = p.title;
   $('confirm-detail').textContent = p.detail ?? '';
   $('confirm-detail').hidden = !p.detail;
+  confirmHint('');
   $('confirm').hidden = false;
   $('confirm-no').focus();
-  speaker.say(p.title + ' Onaylıyor musunuz?');
+  const ctl = new AbortController();
+  confirmCtl = ctl;
+  void listenForAnswer(p.id, p.title, ctl.signal);
 });
+
+/** Soruyu sesli okur, sonra sesli cevabı dinler. Emin olamazsa bir kez daha sorar; yine olmazsa tıklama bekler. */
+async function listenForAnswer(id: string, title: string, signal: AbortSignal) {
+  const still = () => !signal.aborted && confirmId === id;
+  try {
+    speaker.say(`${title} Evet mi, hayır mı?`);
+    await speaker.done();
+    for (let attempt = 0; attempt < 2 && still(); attempt++) {
+      confirmHint('Dinliyorum: "evet" ya da "hayır" deyin, ya da tıklayın.');
+      const prev = sm.state;
+      sm.set('dinliyor');
+      const rec = await mic.record(signal, { noSpeechMs: 7000, silenceMs: 700, maxMs: 6000 });
+      if (sm.state === 'dinliyor') sm.set(prev === 'uyku' ? 'dusunuyor' : prev);
+      if (!rec || !still()) break;
+      const r = await api.yaziyaCevir(rec.audio, rec.mime);
+      if (!still()) return;
+      const heard = (r.text ?? '').trim();
+      const ans = parseYesNo(heard);
+      if (ans) { confirmHint(`Duyduğum: "${heard}"`); answerConfirm(ans === 'evet', 'ses'); return; }
+      if (attempt === 0) {
+        confirmHint(heard ? `Duyduğum: "${heard}" — emin olamadım.` : 'Duyamadım.');
+        speaker.say('Emin olamadım. Evet ya da hayır der misiniz?');
+        await speaker.done();
+      }
+    }
+    if (still()) confirmHint('Sesli cevap anlaşılamadı; lütfen tıklayarak cevaplayın.');
+  } catch (err) {
+    if (still()) confirmHint(`Sesle cevap alınamadı (${micError(err)}); tıklayarak cevaplayın.`);
+  }
+}
+
 api.onOnayKapat((p) => { if (p.id === confirmId) closeConfirm(); });
-function closeConfirm() { $('confirm').hidden = true; confirmId = null; }
-function answerConfirm(ok: boolean) {
+function closeConfirm() { confirmCtl?.abort(); confirmCtl = null; $('confirm').hidden = true; confirmId = null; }
+function answerConfirm(ok: boolean, how: 'tık' | 'ses' = 'tık') {
   if (!confirmId) return;
   void api.onayCevap(confirmId, ok);
   closeConfirm();
+  if (how === 'ses') notice(ok ? 'Onaylandı.' : 'İptal edildi.', 2000);
 }
 $('confirm-yes').addEventListener('click', () => answerConfirm(true));
 $('confirm-no').addEventListener('click', () => answerConfirm(false));
@@ -262,21 +302,39 @@ $('settings-save').addEventListener('click', async () => {
 
 /* ---------- Geçmiş ---------- */
 
-$('btn-history').addEventListener('click', async () => {
-  const { entries } = await api.gecmis();
+let historyEntries: ActionEntry[] = [];
+const DEC: Record<string, string> = { calistir: 'yapıldı', onay: 'onaylı', reddet: 'reddedildi', durduruldu: 'durduruldu' };
+
+function renderHistory() {
+  const filter = $<HTMLSelectElement>('history-filter').value;
+  const q = $<HTMLInputElement>('history-search').value.trim().toLocaleLowerCase('tr-TR');
   const list = $('history-list');
   list.replaceChildren();
-  const DEC: Record<string, string> = { calistir: 'yapıldı', onay: 'onaylı', reddet: 'reddedildi', durduruldu: 'durduruldu' };
-  for (const e of entries) { // en yenisi üstte
+  const shown = historyEntries.filter((e) => {
+    if (filter === 'onay' && e.decision !== 'onay') return false;
+    if (filter === 'red' && !(e.decision === 'reddet' || e.decision === 'durduruldu' || e.approved === false)) return false;
+    if (filter === 'hata' && e.ok !== false) return false;
+    return !q || `${e.skill} ${e.tool} ${e.args} ${e.result ?? ''}`.toLocaleLowerCase('tr-TR').includes(q);
+  });
+  for (const e of shown) { // en yenisi üstte
     const li = document.createElement('li');
     const t = new Date(e.ts).toLocaleString('tr-TR');
     const state = e.decision === 'onay' ? (e.approved ? 'onaylandı' : 'onaylanmadı') : (DEC[e.decision] ?? e.decision);
-    li.textContent = `${t} · ${e.skill}/${e.tool} · ${state}${e.ok === false ? ' · hata' : ''} · ${e.args}`;
+    li.textContent = `${t} · ${e.skill}/${e.tool} · ${state}${e.ok === false ? ' · hata' : ''} · ${e.args}${e.result && e.ok === false ? ` → ${e.result}` : ''}`;
+    if (e.ok === false || e.decision === 'reddet') li.className = 'bad';
     list.append(li);
   }
-  if (!entries.length) list.textContent = 'Henüz kayıtlı işlem yok.';
+  if (!shown.length) list.textContent = historyEntries.length ? 'Süzgece uyan kayıt yok.' : 'Henüz kayıtlı işlem yok.';
+}
+
+$('btn-history').addEventListener('click', async () => {
+  historyEntries = (await api.gecmis()).entries;
+  renderHistory();
   $('history').hidden = false;
 });
+$('history-filter').addEventListener('change', renderHistory);
+$('history-search').addEventListener('input', renderHistory);
+$('history-folder').addEventListener('click', () => { void api.gecmisKlasoru(); });
 $('history-close').addEventListener('click', () => { $('history').hidden = true; });
 
 /* ---------- Başlangıç ---------- */

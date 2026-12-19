@@ -1,12 +1,12 @@
 import { app, clipboard, desktopCapturer, screen, shell } from 'electron';
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   canOpenFile, canTrash,
-  type AppControl, type AppEntry, type AudioControl, type ClipboardAccess, type FileAccess, type FileHit, type FolderKey,
+  type AppControl, type AppEntry, type FocusInfo, type KeyboardAccess, type AudioControl, type ClipboardAccess, type FileAccess, type FileHit, type FolderKey,
   type RunningApp, type ScreenshotAccess, type WindowControl, type WindowInfo,
 } from '@jarvis/core';
 import { PsWorker } from './win/ps-worker.js';
@@ -110,6 +110,24 @@ function windowsAudio(): AudioControl {
   };
 }
 
+/** SendKeys'te özel anlamı olan karakterleri kaçışlar; satır sonu Enter olur. */
+export function escapeSendKeys(t: string): string {
+  return t.replace(/[+^%~(){}[\]]/g, (c) => `{${c}}`).replace(/\r?\n/g, '{ENTER}');
+}
+
+export async function windowsFocus(signal?: AbortSignal): Promise<FocusInfo & { self: boolean }> {
+  const r = await ps().run<{ app: string; title: string; url: string; password: boolean; self: boolean }>(PS.FOCUS, { self: process.pid }, { signal, timeoutMs: 8000 });
+  return { app: r.app || undefined, title: r.title || undefined, url: r.url || undefined, fieldIsPassword: r.password === true, self: r.self === true };
+}
+
+function windowsKeyboard(): KeyboardAccess {
+  return {
+    async type(text, opts, signal) {
+      await ps().run(PS.TYPE_TEXT, { self: process.pid, t: escapeSendKeys(text), enter: opts.enter === true }, { signal, timeoutMs: 30_000 });
+    },
+  };
+}
+
 /* ---------- Dosyalar (her platformda) ---------- */
 
 const SKIP_DIR = /^(\.|node_modules$|appdata$|\$recycle\.bin$|system volume information$|library$|__pycache__$|venv$|\.venv$|cache$|caches$|temp$|tmp$)/i;
@@ -208,11 +226,24 @@ export const screenshotAccess: ScreenshotAccess = {
   },
 };
 
+/** Yalnızca test (Linux'ta Windows yok): öndeki pencere bir dosyadan okunur, yazılanlar dosyaya eklenir. */
+function testHooks() {
+  const focusFile = process.env.JARVIS_TEST_FOCUS;
+  const typeFile = process.env.JARVIS_TEST_KEYBOARD;
+  if (!focusFile || !typeFile || IS_WIN) return {};
+  return {
+    focusInfo: async (): Promise<FocusInfo> => JSON.parse(readFileSync(focusFile, 'utf8')) as FocusInfo,
+    keyboard: { async type(text: string, opts: { enter?: boolean }) { appendFileSync(typeFile, text + (opts.enter ? '⏎' : '') + '\n'); } } as KeyboardAccess,
+  };
+}
+
 export function createPcHost() {
   return {
+    ...testHooks(),
     apps: IS_WIN ? windowsApps() : undefined,
     windows: IS_WIN ? windowsWindows() : undefined,
     audio: IS_WIN ? windowsAudio() : undefined,
+    ...(IS_WIN ? { keyboard: windowsKeyboard(), focusInfo: () => windowsFocus() } : {}),
     files: createFileAccess(),
     clipboard: clipboardAccess,
     screenshot: screenshotAccess,

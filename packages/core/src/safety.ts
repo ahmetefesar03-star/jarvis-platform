@@ -51,7 +51,7 @@ export function findSensitiveText(text: string): SensitiveKind[] {
 
 /** Türkiye'deki bankalar ve ödeme kuruluşları (alan adı sonu eşleşmesi). Yeni eklemek: listeye bir satır. */
 export const BANK_DOMAINS: readonly string[] = [
-  'ziraatbank.com.tr', 'isbank.com.tr', 'garantibbva.com.tr', 'akbank.com', 'yapikredi.com.tr', 'halkbank.com.tr',
+  'ziraatbank.com.tr', 'isbank.com.tr', 'garantibbva.com.tr', 'garanti.com.tr', 'akbank.com.tr', 'teb.com', 'qnbfinansbank.com.tr', 'denizbank.com.tr', 'akbank.com', 'yapikredi.com.tr', 'halkbank.com.tr',
   'vakifbank.com.tr', 'qnb.com.tr', 'qnbfinansbank.com', 'denizbank.com', 'teb.com.tr', 'ingbank.com.tr', 'enpara.com',
   'kuveytturk.com.tr', 'albaraka.com.tr', 'sekerbank.com.tr', 'odeabank.com.tr', 'fibabanka.com.tr', 'hsbc.com.tr',
   'burgan.com.tr', 'icbc.com.tr', 'anadolubank.com.tr', 'vakifkatilim.com.tr', 'ziraatkatilim.com.tr', 'emlakkatilim.com.tr',
@@ -103,4 +103,19 @@ export function redact(text: string): string {
     .replace(/\b[1-9]\d{10}\b/g, (m) => (tcKimlik(m) ? '[TC]' : m))
     .replace(new RegExp(API_KEY.source, 'g'), '[ANAHTAR]')
     .replace(/((şifre|sifre|parola|password|passwd)\s*[:：]\s*)\S+/gi, '$1[GİZLİ]');
+}
+
+/**
+ * Sesli onay cevabını yorumlar. Emin değilse null (o zaman tıklamayla onay beklenir).
+ * "evet ama silme" gibi karışık cevaplar null sayılır: belirsizlikte iş yapılmaz.
+ */
+export function parseYesNo(text: string): 'evet' | 'hayir' | null {
+  const t = String(text ?? '').toLocaleLowerCase('tr-TR').replace(/[^\p{L}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  const no = /(?<!\p{L})(hayır|hayir|yok|istemiyorum|istemem|yapma|vazgeç|vazgec|iptal|dur|durdur|olmaz|sakın|sakin|hiç|asla|no|nope|bekle)(?!\p{L})/u.test(t);
+  const yes = /(?<!\p{L})(evet|eveet|ewet|tamam|olur|onaylıyorum|onayliyorum|onayla|onaylı|yap|yapabilirsin|devam|aynen|kesinlikle|tabii|tabi|elbette|peki|okey|ok|yes)(?!\p{L})/u.test(t);
+  if (/(?<!\p{L})(ama|fakat|ancak|yalnız|sadece|önce)(?!\p{L})/u.test(t)) return null; // şartlı cevap: tıklamayla netleştirilsin
+  if (no && !yes) return 'hayir';
+  if (yes && !no) return 'evet';
+  return null;
 }

@@ -8,6 +8,10 @@ using System; using System.Text; using System.Collections.Generic; using System.
 
 public static class JW {
   public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  public static long Fg() { return GetForegroundWindow().ToInt64(); }
+  public static string Title(long h) { var p = new IntPtr(h); int n = GetWindowTextLength(p); var sb = new StringBuilder(n + 1); GetWindowText(p, sb, sb.Capacity); return sb.ToString(); }
+  public static int Pid(long h) { uint pid; GetWindowThreadProcessId(new IntPtr(h), out pid); return (int)pid; }
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
@@ -108,6 +112,8 @@ public static class JA {
   public static void Mute(bool b) { Marshal.ThrowExceptionForHR(Vol().SetMute(b, Guid.Empty)); }
 }
 "@
+try { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes } catch {}
+try { Add-Type -AssemblyName System.Windows.Forms } catch {}
 `;
 
 export const WINDOWS_LIST = String.raw`
@@ -183,3 +189,37 @@ $out -join [char]10
 
 /** Medya tuşlarının sanal tuş kodları. */
 export const MEDIA_VK = { oynat_duraklat: 0xb3, sonraki: 0xb0, onceki: 0xb1, durdur: 0xb2 } as const;
+
+/**
+ * Öndeki pencere: program, başlık, (tarayıcıysa) adres çubuğu, odaktaki alan şifre kutusu mu.
+ * Adres UI Automation ile okunur: ilk "Edit" denetimi tarayıcının adres çubuğudur.
+ */
+export const FOCUS = String.raw`
+$h = [JW]::Fg()
+$wpid = [JW]::Pid($h)
+$name = ''; try { $name = (Get-Process -Id $wpid).ProcessName } catch {}
+$url = ''
+if (@('chrome','msedge','brave','opera','vivaldi','firefox','yandex') -contains $name.ToLower()) {
+  try {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+    $e = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    if ($e) { $url = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
+  } catch {}
+}
+$pw = $false
+try { $pw = [bool][System.Windows.Automation.AutomationElement]::FocusedElement.Current.IsPassword } catch {}
+@{ app = $name; title = [JW]::Title($h); url = $url; password = $pw; self = ($wpid -eq [int]$A.self) }
+`;
+
+/** Yazmadan hemen önce son denetim (şifre kutusu, JARVIS'in kendisi), sonra SendKeys. $A.t önceden kaçışlanmış gelir. */
+export const TYPE_TEXT = String.raw`
+$h = [JW]::Fg()
+if ([JW]::Pid($h) -eq [int]$A.self) { throw 'Öndeki pencere JARVIS; yazılacak pencereyi önce öne getirin.' }
+$pw = $false
+try { $pw = [bool][System.Windows.Automation.AutomationElement]::FocusedElement.Current.IsPassword } catch {}
+if ($pw) { throw 'Odaktaki alan şifre kutusu; yazılmadı.' }
+[System.Windows.Forms.SendKeys]::SendWait([string]$A.t)
+if ($A.enter) { Start-Sleep -Milliseconds 120; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+$true
+`;
