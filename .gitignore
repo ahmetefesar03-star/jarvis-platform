@@ -7,6 +7,9 @@ out/
 *.tsbuildinfo
 .turbo/
 .expo/
+# Expo prebuild çıktıları (EAS bulutta üretir)
+apps/mobile/android/
+apps/mobile/ios/
 .wrangler/
 
 # GİZLİ: anahtarlar ve şifreler asla git'e girmez

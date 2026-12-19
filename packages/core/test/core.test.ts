@@ -206,3 +206,45 @@ describe('sesli onay', () => {
     expect(canType2({ app: 'notepad', title: 'Adsız - Not Defteri' }, 'alışveriş listesi').ok).toBe(true);
   });
 });
+
+import { ClapDetector, SpeechGate, encodeWav } from '../src/audio.js';
+describe('ses işleme (telefon)', () => {
+  const SR = 16000;
+  // Sentetik ses: hafif gürültü + verilen anlarda alkış (geniş bantlı, ~40 ms'de sönen patlama)
+  function scene(seconds: number, claps: number[], extra?: (t: number) => number) {
+    let seed = 7;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff * 2 - 1; };
+    const out = new Float32Array(Math.round(seconds * SR));
+    for (let i = 0; i < out.length; i++) {
+      const t = i / SR;
+      let v = rnd() * 0.002;
+      for (const c of claps) if (t >= c && t < c + 0.08) v += rnd() * 0.6 * Math.exp(-(t - c) / 0.012);
+      out[i] = v + (extra ? extra(t) : 0);
+    }
+    return out;
+  }
+  const count = (pcm: Float32Array) => {
+    let n = 0;
+    const d = new ClapDetector(SR, () => n++);
+    for (let i = 0; i < pcm.length; i += 800) d.push(pcm.subarray(i, i + 800)); // telefon ~50 ms parçalar verir
+    return n;
+  };
+  it('iki alkışı tanır', () => { expect(count(scene(3, [1.0, 1.4]))).toBe(1); });
+  it('tek alkış, üç alkış ve sürekli ses alkış sayılmaz', () => {
+    expect(count(scene(3, [1.0]))).toBe(0);
+    expect(count(scene(3, [1.0, 1.35, 1.7]))).toBe(0);
+    expect(count(scene(3, [], (t) => (t > 1 && t < 2 ? Math.sin(t * 2 * Math.PI * 300) * 0.3 : 0)))).toBe(0);
+  });
+  it('konuşma kapısı: konuşma bitince "bitti", hiç konuşulmazsa "yok" der', () => {
+    const run = (pcm: Float32Array) => { const g = new SpeechGate({ noSpeechMs: 2000 }); let r = 'devam'; for (let i = 0; i < pcm.length && r === 'devam'; i += 800) r = g.push(pcm.subarray(i, i + 800), SR); return r; };
+    expect(run(scene(4, [], (t) => (t > 0.5 && t < 1.5 ? Math.sin(t * 2 * Math.PI * 200) * 0.2 : 0)))).toBe('bitti');
+    expect(run(scene(4, []))).toBe('yok');
+  });
+  it('WAV başlığı doğru', () => {
+    const w = encodeWav([new Float32Array([0, 0.5, -1])], SR);
+    expect(w.length).toBe(50);
+    expect(String.fromCharCode(...w.slice(0, 4))).toBe('RIFF');
+    expect(new DataView(w.buffer).getUint32(24, true)).toBe(SR);
+    expect(new DataView(w.buffer).getInt16(48, true)).toBe(-32768);
+  });
+});

@@ -8,11 +8,12 @@
     "apps/*"
   ],
   "scripts": {
-    "typecheck": "tsc -b packages/core packages/skills apps/server && tsc -p apps/desktop",
+    "typecheck": "tsc -b packages/core packages/skills apps/server && tsc -p apps/desktop && tsc -p apps/mobile",
     "test": "vitest run",
     "check:secrets": "node scripts/check-secrets.mjs",
     "ci": "npm run check:secrets && npm run typecheck && npm test && npm run build:desktop",
-    "build:desktop": "npm run build -w @jarvis/desktop"
+    "build:desktop": "npm run build -w @jarvis/desktop",
+    "build:mobile": "npm run export -w @jarvis/mobile"
   },
   "devDependencies": {
     "typescript": "^5.6.3",
@@ -20,6 +21,6 @@
     "@types/node": "^20.17.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   }
 }

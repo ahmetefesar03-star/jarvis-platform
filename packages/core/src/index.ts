@@ -11,3 +11,4 @@ export * from './sentences.js';
 export * from './pc.js';
 export * from './fuzzy.js';
 export * from './files.js';
+export * from './audio.js';

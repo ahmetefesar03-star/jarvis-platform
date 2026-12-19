@@ -12,10 +12,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run ci
+      # Telefon uygulamasının Android ve iOS paketleri derlenebiliyor mu (Mac gerekmez)
+      - run: npm run build:mobile
+        env:
+          EXPO_OFFLINE: '1'
+          CI: '1'
   windows:
     # Windows'a özel PowerShell/C# kodunu gerçek Windows'ta (Windows PowerShell 5.1) dener
     runs-on: windows-latest
@@ -23,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npx vitest run apps/desktop packages/skills

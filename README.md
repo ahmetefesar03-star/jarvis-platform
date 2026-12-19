@@ -11,7 +11,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 | `packages/skills` | Yetenekler (her biri ayrı klasör) | ✅ örnekler: saat, notlar, web, komut |
 | `apps/server` | Anahtarları tutan proxy (Cloudflare Workers, ücretsiz) | ✅ Adım 1 |
 | `apps/desktop` | Windows/Mac uygulaması (Electron) | ✅ Adım 2 (ses akışı), 3 (doğrudan araçlar), 4 (onay, durdurma, geçmiş) · ⏳ 7 |
-| `apps/mobile` | iPhone/Android uygulaması (Expo) | ⏳ Adım 5–6 |
+| `apps/mobile` | iPhone/Android uygulaması (Expo) | ✅ Adım 5 · ⏳ 6 |
 
 ## Güvenlik ilkeleri
 
@@ -148,6 +148,68 @@ npm run start -w @jarvis/desktop
 
 **Kod imzalama:** İmzasız `.exe` ilk açılışta Windows SmartScreen uyarısı verir ("Ek bilgi → Yine de çalıştır"). Kaldırmak için bir kod imzalama sertifikası gerekir (OV ~yıllık 200–400 $, ya da Azure Trusted Signing ~ayda 10 $). Sertifika alınınca yalnızca iş akışına iki gizli değer eklenir; kod değişmez. Mac için Apple Developer (yıllık 99 $) ile imza + notarization gerekir (Adım 8 sonrası).
 
+## Telefon uygulaması (iPhone / Android)
+
+Expo ile yazıldı; derleme bulutta (EAS) yapıldığı için **Mac gerekmez**. Küre masaüstüyle aynı koddur.
+
+**Telefonda neler var:** sohbet, iki alkış ya da **KONUŞ** ile uyanma, yazarak sorma, saat, notlar, web araması, sesli/dokunmalı onay, **DURDUR**, işlem geçmişi, ayarlar (ses, hız, uyandırma, hassasiyet, yetenekler, tam yetki).
+**Bilerek yok:** ekran/klavye kontrolü, dosya, komut satırı (Adım 6'da telefondan bilgisayara komut gelecek). Alkış yalnızca uygulama açık ve ekrandayken dinlenir; arka plana geçince mikrofon kapanır ve iş durur.
+
+**İlk kurulum (bir kez):**
+1. https://expo.dev adresinden ücretsiz hesap açın.
+2. Bilgisayarda:
+   ```bash
+   npm install -g eas-cli
+   ```
+   ```bash
+   cd apps/mobile
+   ```
+   ```bash
+   eas login
+   ```
+   ```bash
+   eas init
+   ```
+   ```bash
+   eas update:configure
+   ```
+   Son iki komut `app.json`'a proje kimliğini ve güncelleme adresini yazar; bunları commit'leyin (gizli değildir).
+
+**Telefona deneme sürümü (Android, en kolayı):**
+```bash
+eas build --profile preview --platform android
+```
+Bitince verilen bağlantıyı telefonda açın, `.apk`'yı kurun. Açılınca Ayarlar gelir: sunucu adresi + `PAIRING_CODE` → **Eşleştir**.
+
+**iPhone:** Apple Developer hesabı (yıllık 99 $) gerekir.
+```bash
+eas build --profile preview --platform ios
+```
+EAS, sertifikaları kendisi oluşturur ve telefonunuzu kaydetmek için bir bağlantı verir. Mağazaya göndermek için `--profile production` ve `eas submit`.
+
+**Geliştirirken (canlı yenileme):**
+```bash
+eas build --profile development --platform android
+```
+```bash
+npm run start -w @jarvis/mobile
+```
+Expo Go bu uygulamayı açamaz (yerel mikrofon akışı ve WebView modülleri var); bir kez geliştirme sürümü kurulur, sonra kod değişiklikleri anında gelir.
+
+**Kodu mağazaya uğramadan güncelleme (EAS Update):**
+```bash
+eas update --channel preview --message "düzeltme"
+```
+Uygulama bir sonraki açılışta indirir. Yerel modül eklenmediyse (yalnızca JS/TS değiştiyse) yeni derleme gerekmez.
+
+**Profiller (`eas.json`):** `development` (geliştirme sürümü, iç dağıtım) · `preview` (deneme `.apk`/iPhone, iç dağıtım) · `production` (mağaza; Android `.aab`, sürüm numarası otomatik artar).
+
+**Güvenlik:** Telefonda API anahtarı yok. Cihaz jetonu iOS Keychain / Android Keystore'da (`expo-secure-store`). Sunucu adresi `https://` olmalı. "Eşleşmeyi kaldır" jetonu sunucuda da iptal eder.
+
+**Mağaza:** gizlilik politikası taslağı, TR/EN açıklamalar ve ekran görüntüsü listesi [apps/mobile/STORE.md](apps/mobile/STORE.md) dosyasında.
+
+**Küre değişirse:** masaüstündeki `orb.js` değiştiğinde `npm run gen:orb -w @jarvis/mobile` çalıştırın (test, ikisi eş değilse uyarır).
+
 ## Geliştirme
 
 ```bash
@@ -159,5 +221,7 @@ npm run ci
 
 - `npm test`: çekirdek ve sunucu testleri.
 - `npm run ci`: anahtar taraması + tip denetimi + testler + masaüstü derlemesi.
+- `npm run build:mobile`: telefon uygulamasının Android/iOS paketlerini derler (bağımlılık/içe aktarma hatası yakalar).
+- Node 22.13 ya da üstü gerekir.
 
 Plan ve adımlar: [docs/PLAN.md](docs/PLAN.md)

@@ -6,7 +6,7 @@
 | 2 | Masaüstü temel ses akışı (Electron, küre, alkış/buton, ElevenLabs) | ✅ |
 | 3 | Doğrudan bilgisayar araçları (uygulama, site, dosya, ses, müzik, pano, ekran görüntüsü, pencere) | ✅ |
 | 4 | Onay penceresi + acil durdurma (Ctrl+Alt+End) + işlem geçmişi ekranı | ✅ |
-| 5 | Mobil uygulama (Expo, EAS Build/Update, app.json, eas.json, STORE.md) | ⏳ |
+| 5 | Mobil uygulama (Expo, EAS Build/Update, app.json, eas.json, STORE.md) | ✅ |
 | 6 | Telefondan bilgisayara komut (Durable Object röle, eşleştirme, uçtan uca şifreleme) | ⏳ |
 | 7 | Görsel kontrol (ekran görüntüsü + görsel model + fare/klavye) | ⏳ |
 | 8 | Takvim, notlar, mail (Google) | ⏳ |
