@@ -30,16 +30,18 @@ export function tcKimlik(n: string): boolean {
 
 export type SensitiveKind = 'kart numarası' | 'IBAN' | 'TC kimlik no' | 'anahtar' | 'şifre' | 'CVV';
 
+const IBAN_RE = /\bTR\s?\d{2}(?:[ \-]?\d){22}\b/gi;
 const API_KEY = /\b(sk-ant-[\w-]{10,}|sk-[\w-]{20,}|gsk_\w{10,}|AIza[\w-]{20,}|ghp_\w{20,}|github_pat_\w{20,}|eyJ[\w-]{20,}\.[\w-]+\.[\w-]+)/;
 const LABELLED = /(şifre|sifre|parola|password|passwd)\s*[:：]\s*\S+|\b(cvv2?|cvc)\s*[:：]?\s*\d{3,4}\b|\bpin\s*[:：]\s*\d{4,6}\b/i;
 
 /** Düz metinde hassas bilgi türlerini bulur (kart Luhn ile, TC kimlik algoritmayla doğrulanır). */
 export function findSensitiveText(text: string): SensitiveKind[] {
   const kinds = new Set<SensitiveKind>();
-  const t = String(text || '');
+  let t = String(text || '');
+  for (const m of t.matchAll(IBAN_RE)) if (/^TR\d{24}$/i.test(m[0].replace(/[\s-]/g, ''))) kinds.add('IBAN');
+  t = t.replace(IBAN_RE, ' '); // IBAN'ın rakamları kart sanılmasın
   // 13–19 haneli, boşluk/tire ile gruplanmış sayılar
   for (const m of t.matchAll(/(?:\d[ \-.]?){13,19}/g)) if (luhn(digits(m[0]))) kinds.add('kart numarası');
-  for (const m of t.matchAll(/\bTR\s?\d{2}(?:[ \-]?\d){22}\b/gi)) if (/^TR\d{24}$/i.test(m[0].replace(/[\s-]/g, ''))) kinds.add('IBAN');
   for (const m of t.matchAll(/\b[1-9]\d{10}\b/g)) if (tcKimlik(m[0])) kinds.add('TC kimlik no');
   if (API_KEY.test(t)) kinds.add('anahtar');
   const lab = LABELLED.exec(t);
@@ -96,8 +98,8 @@ export function canType(focus: FocusInfo | null | undefined, text: string): Type
 /** Kayıt ve geçmiş için: hassas bilgileri maskeler. */
 export function redact(text: string): string {
   return String(text ?? '')
+    .replace(IBAN_RE, '[IBAN]')
     .replace(/(?:\d[ \-.]?){13,19}/g, (m) => (luhn(digits(m)) ? '[KART]' : m))
-    .replace(/\bTR\s?\d{2}(?:[ \-]?\d){22}\b/gi, '[IBAN]')
     .replace(/\b[1-9]\d{10}\b/g, (m) => (tcKimlik(m) ? '[TC]' : m))
     .replace(new RegExp(API_KEY.source, 'g'), '[ANAHTAR]')
     .replace(/((şifre|sifre|parola|password|passwd)\s*[:：]\s*)\S+/gi, '$1[GİZLİ]');

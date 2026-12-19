@@ -2,10 +2,11 @@ import { shell } from 'electron';
 import { spawn } from 'node:child_process';
 import type { Host } from '@jarvis/core';
 import { FileKV } from './store.js';
+import { createPcHost } from './pc.js';
 
 const IS_WIN = process.platform === 'win32';
 
-/** Masaüstünün yeteneklere sunduğu imkânlar. 3. adımda uygulama/dosya/ses/pencere araçları buraya eklenecek. */
+/** Masaüstünün yeteneklere sunduğu imkânlar. Uygulama/pencere/ses yalnızca Windows'ta (Mac: sonra). */
 export function createDesktopHost(): Host {
   return {
     platform: 'masaustu',
@@ -16,6 +17,7 @@ export function createDesktopHost(): Host {
       await shell.openExternal(u.href);
     },
     runCommand: IS_WIN ? runPowerShell : undefined,
+    ...createPcHost(),
   };
 }
 

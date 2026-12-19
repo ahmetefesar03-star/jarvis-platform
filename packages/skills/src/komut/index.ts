@@ -7,6 +7,7 @@ export default defineSkill({
   aciklama: 'Bilgisayarda PowerShell komutu çalıştırır.',
   platformlar: ['masaustu'],
   risk: 'onay',
+  gerekir: ['runCommand'],
   varsayilanAcik: true,
   araclar: [
     {

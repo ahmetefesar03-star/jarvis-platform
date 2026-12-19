@@ -2,9 +2,10 @@ import { app, BrowserWindow, globalShortcut, ipcMain, net, protocol, session, sh
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { ProxyClient, ProxyError, type ConfirmRequest } from '@jarvis/core';
+import { hostSupports, ProxyClient, ProxyError, type ConfirmRequest } from '@jarvis/core';
 import { Store, FileActionLog } from './store.js';
 import { Assistant } from './assistant.js';
+import { disposePc, warmPc } from './pc.js';
 
 const ORIGIN = 'app://jarvis';
 const RENDERER_DIR = join(__dirname, 'renderer');
@@ -73,7 +74,7 @@ function registerIpc() {
     proxyUrl: store.proxyUrl,
     settings: store.settings,
     stopShortcut: 'Ctrl+Alt+End',
-    skills: assistant.registry.skills.filter((s) => s.platformlar.includes('masaustu')).map((s) => ({
+    skills: assistant.registry.skills.filter((s) => s.platformlar.includes('masaustu') && hostSupports(s, assistant.host)).map((s) => ({
       id: s.id, ad: s.ad, aciklama: s.aciklama, risk: s.risk, acik: assistant.registry.isEnabled(s, store.settings),
     })),
   }));
@@ -144,9 +145,10 @@ app.whenReady().then(() => {
   serveRenderer();
   registerIpc();
   createWindow();
+  warmPc(); // Windows betikleri önceden derlensin: ilk komut beklemesin
   if (!globalShortcut.register(STOP_SHORTCUT, () => stopEverything('kısayol'))) console.error('Acil durdurma kısayolu kaydedilemedi:', STOP_SHORTCUT);
   if (app.isPackaged) import('electron-updater').then(({ autoUpdater }) => autoUpdater.checkForUpdatesAndNotify()).catch(() => {});
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { globalShortcut.unregisterAll(); disposePc(); });
 app.on('window-all-closed', () => app.quit());

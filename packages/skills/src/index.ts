@@ -8,11 +8,25 @@ import saat from './saat/index.js';
 import notlar from './notlar/index.js';
 import web from './web/index.js';
 import komut from './komut/index.js';
+import uygulama from './uygulama/index.js';
+import pencere from './pencere/index.js';
+import ses from './ses/index.js';
+import muzik from './muzik/index.js';
+import dosya from './dosya/index.js';
+import pano from './pano/index.js';
+import ekranGoruntusu from './ekran-goruntusu/index.js';
 
 export const ALL_SKILLS: readonly Skill[] = [
   saat,
   notlar,
   web,
+  uygulama,
+  pencere,
+  ses,
+  muzik,
+  dosya,
+  pano,
+  ekranGoruntusu,
   komut,
 ];
 

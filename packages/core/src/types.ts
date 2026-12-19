@@ -10,7 +10,7 @@ export type AssistantState = 'uyku' | 'dinliyor' | 'dusunuyor' | 'konusuyor';
 /** JSON Schema (araç parametreleri için, OpenAI uyumlu). */
 export interface JsonSchema {
   type: 'object';
-  properties: Record<string, { type: string; description?: string; enum?: readonly string[]; items?: unknown }>;
+  properties: Record<string, { type: string; description?: string; enum?: readonly string[]; items?: unknown; minimum?: number; maximum?: number }>;
   required?: string[];
   additionalProperties?: boolean;
 }

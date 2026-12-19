@@ -1,6 +1,6 @@
 import type { ChatMessage } from './types.js';
 import type { Settings } from './settings.js';
-import type { Host, SkillRegistry, ToolResult } from './skills.js';
+import { hostSupports, type Host, type SkillRegistry, type ToolResult } from './skills.js';
 import type { ProxyClient } from './proxy.js';
 import { decide } from './policy.js';
 import { summarizeArgs, type ActionLog } from './actionlog.js';
@@ -45,7 +45,7 @@ export class StoppedError extends Error {
  */
 export async function runTurn(o: TurnOptions): Promise<TurnResult> {
   const maxSteps = o.maxSteps ?? 8;
-  const tools = o.registry.toolSchemas(o.host.platform, o.settings);
+  const tools = o.registry.toolSchemas(o.host.platform, o.settings, o.host);
   const messages: ChatMessage[] = [{ role: 'system', content: o.system }, ...(o.history ?? []), { role: 'user', content: o.userText }];
   let tainted = Boolean(o.tainted);
   const check = () => { if (o.signal.aborted) throw new StoppedError(); };
@@ -75,7 +75,7 @@ export async function runTurn(o: TurnOptions): Promise<TurnResult> {
     const found = o.registry.find(name);
     let args: Record<string, unknown> = {};
     try { args = rawArgs ? JSON.parse(rawArgs) : {}; } catch { return { ok: false, error: 'Araç parametreleri okunamadı (geçersiz JSON).' }; }
-    if (!found || !found.skill.platformlar.includes(o.host.platform) || !o.registry.isEnabled(found.skill, o.settings)) {
+    if (!found || !found.skill.platformlar.includes(o.host.platform) || !hostSupports(found.skill, o.host) || !o.registry.isEnabled(found.skill, o.settings)) {
       return { ok: false, error: `"${name}" bu cihazda kullanılamıyor ya da kapalı.` };
     }
     const base = { ts, skill: found.skill.id, tool: name, args: summarizeArgs(args) };

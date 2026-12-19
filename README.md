@@ -10,7 +10,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 | `packages/core` | Konuşma turu, yapay zekâ istemcisi, yetenek sistemi, risk kuralları, güvenlik kuralları, ayarlar, işlem geçmişi | ✅ Adım 1 |
 | `packages/skills` | Yetenekler (her biri ayrı klasör) | ✅ örnekler: saat, notlar, web, komut |
 | `apps/server` | Anahtarları tutan proxy (Cloudflare Workers, ücretsiz) | ✅ Adım 1 |
-| `apps/desktop` | Windows/Mac uygulaması (Electron) | ✅ Adım 2 (ses akışı) · ⏳ 3, 4, 7 |
+| `apps/desktop` | Windows/Mac uygulaması (Electron) | ✅ Adım 2 (ses akışı), 3 (doğrudan araçlar) · ⏳ 4, 7 |
 | `apps/mobile` | iPhone/Android uygulaması (Expo) | ⏳ Adım 5–6 |
 
 ## Güvenlik ilkeleri
@@ -29,6 +29,29 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 | `onay` | Önce ne yapacağını söyler, sesli ya da tıklamalı onay ister. Tam yetki açıksa sormaz. Ancak komut internetten okunan içerik ya da ekran görüntüsünden sonra geldiyse yine sorar |
 | `yasak` | Hiçbir durumda çalışmaz; yapay zekâya gösterilmez bile |
 
+## Yetenekler
+
+| Yetenek | Araçlar | Risk | Nerede |
+|---|---|---|---|
+| saat | saat_kac | güvenli | her yerde |
+| notlar | not_ekle, notlari_listele · not_sil | güvenli · onay | her yerde |
+| web | site_ac | güvenli | her yerde |
+| uygulama | uygulama_ac, uygulama_kapat (düzgün kapatma) · uygulama_zorla_kapat | güvenli · onay | Windows |
+| pencere | pencereleri_listele, pencere_islem (öne getir, büyüt, küçült, sola/sağa yasla, tam ekran, kapat), masaustunu_goster | güvenli | Windows |
+| ses | ses_ayarla (yüzde, aç/kıs, sessiz) | güvenli | Windows |
+| muzik | medya_kontrol (oynat/duraklat, sonraki, önceki), muzik_ac (Spotify / YouTube Music) | güvenli | Windows |
+| dosya | dosya_ara, dosya_ac · dosya_sil (geri dönüşüm kutusuna) | güvenli · onay | masaüstü |
+| pano | pano_oku (kart/IBAN/şifre gizlenir), panoya_yaz | güvenli | masaüstü |
+| ekran-goruntusu | ekran_goruntusu_al (yalnızca kaydeder, hiçbir yere göndermez) | güvenli | masaüstü |
+| komut | komut_calistir | onay | Windows |
+
+**Koddaki sabit kurallar:**
+- `dosya_ac` program ve betik açmaz (.exe, .bat, .ps1, .lnk, .js…).
+- Silme yalnızca kullanıcı klasörlerinde yapılır; ana klasörler, AppData ve sistem klasörleri silinmez.
+- Sistem işlemleri (explorer, svchost…) ve JARVIS'in kendisi kapatılmaz.
+- Panodan okunan metin "dış içerik" sayılır: içinde "dosyaları sil" yazsa bile, tam yetki açık olsa da silme sorulur.
+- Cihazda olmayan imkânın araçları (ör. Mac'te henüz pencere yönetimi) yapay zekâya hiç gösterilmez.
+
 ## Yeni yetenek eklemek
 
 1. `packages/skills/src/<ad>/index.ts` dosyasını oluştur:
@@ -38,6 +61,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
    export default defineSkill({
      id: 'hava', ad: 'Hava durumu', aciklama: '…',
      platformlar: ['mobil', 'masaustu'], risk: 'guvenli',
+     gerekir: ['openUrl'], // isteğe bağlı: cihazda bu imkân yoksa yetenek gizlenir
      araclar: [{ name: 'hava_durumu', description: '…', parameters: { type: 'object', properties: { sehir: { type: 'string' } } },
        async run(a, ctx) { return { ok: true, result: '…' }; } }],
    });

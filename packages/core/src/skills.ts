@@ -1,5 +1,6 @@
 import type { JsonSchema, Platform, Risk } from './types.js';
 import type { Settings } from './settings.js';
+import type { AppControl, AudioControl, ClipboardAccess, FileAccess, ScreenshotAccess, WindowControl } from './pc.js';
 
 /**
  * Platformun yeteneklere sunduğu imkânlar. Her uygulama (masaüstü, mobil) kendi Host'unu verir;
@@ -13,6 +14,20 @@ export interface Host {
   runCommand?(command: string, signal: AbortSignal): Promise<{ stdout: string; stderr: string; code: number }>;
   /** Önündeki pencere/sayfa: banka ve şifre kuralları için. */
   focusInfo?(): Promise<FocusInfo>;
+  /** Doğrudan bilgisayar araçları (yalnızca masaüstü). */
+  apps?: AppControl;
+  windows?: WindowControl;
+  audio?: AudioControl;
+  files?: FileAccess;
+  clipboard?: ClipboardAccess;
+  screenshot?: ScreenshotAccess;
+}
+
+export type HostCapability = 'openUrl' | 'runCommand' | 'apps' | 'windows' | 'audio' | 'files' | 'clipboard' | 'screenshot';
+
+/** Yetenek bu cihazda çalışabilir mi (gerekli imkânların hepsi var mı). */
+export function hostSupports(skill: Pick<Skill, 'gerekir'>, host?: Partial<Host>): boolean {
+  return !host || !skill.gerekir || skill.gerekir.every((c) => Boolean(host[c]));
 }
 
 export interface FocusInfo {
@@ -60,6 +75,8 @@ export interface Skill {
   platformlar: readonly Platform[];
   /** Varsayılan risk; araç kendi riskini verebilir. */
   risk: Risk;
+  /** Yeteneğin çalışması için cihazda bulunması gereken imkânlar; biri yoksa araçları yapay zekâya hiç gösterilmez. */
+  gerekir?: readonly HostCapability[];
   /** Ayarlarda kapatılabilir mi ve varsayılan açık mı. */
   varsayilanAcik?: boolean;
   araclar: ToolDef<any>[];
@@ -105,15 +122,15 @@ export class SkillRegistry {
   }
 
   /** Bu platformda çalışan ve ayarlarda açık olan yetenekler. Yasak araçlar yapay zekâya hiç gösterilmez. */
-  active(platform: Platform, settings: Settings): ResolvedTool[] {
+  active(platform: Platform, settings: Settings, host?: Partial<Host>): ResolvedTool[] {
     return [...this.byTool.values()].filter(
-      (r) => r.skill.platformlar.includes(platform) && this.isEnabled(r.skill, settings) && r.risk !== 'yasak',
+      (r) => r.skill.platformlar.includes(platform) && hostSupports(r.skill, host) && this.isEnabled(r.skill, settings) && r.risk !== 'yasak',
     );
   }
 
   /** OpenAI uyumlu araç listesi. */
-  toolSchemas(platform: Platform, settings: Settings) {
-    return this.active(platform, settings).map(({ tool }) => ({
+  toolSchemas(platform: Platform, settings: Settings, host?: Partial<Host>) {
+    return this.active(platform, settings, host).map(({ tool }) => ({
       type: 'function' as const,
       function: { name: tool.name, description: tool.description, parameters: tool.parameters },
     }));

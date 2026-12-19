@@ -16,3 +16,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run ci
+  windows:
+    # Windows'a özel PowerShell/C# kodunu gerçek Windows'ta (Windows PowerShell 5.1) dener
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run apps/desktop packages/skills
+      - run: npm run build:desktop

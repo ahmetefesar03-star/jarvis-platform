@@ -19,7 +19,7 @@ export class Assistant {
   private history: ChatMessage[] = [];
   readonly stop = new StopController();
   readonly registry = createRegistry();
-  private readonly host = createDesktopHost();
+  readonly host = createDesktopHost();
 
   constructor(private readonly store: Store, private readonly log: FileActionLog) {}
 

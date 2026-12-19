@@ -6,6 +6,7 @@ export default defineSkill({
   aciklama: 'Bir web sitesini varsayılan tarayıcıda açar.',
   platformlar: ['mobil', 'masaustu'],
   risk: 'guvenli',
+  gerekir: ['openUrl'],
   araclar: [
     {
       name: 'site_ac',
