@@ -52,7 +52,21 @@ function validProxyUrl(s: unknown): string | null {
   return null;
 }
 
+/** Görsel kontrol sırasında JARVIS penceresi ekranı kapatmasın: küçültülür; iş bitince ya da onay gerekince geri gelir (odak çalmadan). */
+let hiddenForVisual = false;
+assistant.beforeVisual = async () => {
+  if (!win || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return;
+  hiddenForVisual = true;
+  win.minimize();
+  await new Promise((r) => setTimeout(r, 400)); // pencere animasyonu bitsin, arkadaki pencere öne gelsin
+};
+function restoreAfterVisual() {
+  if (hiddenForVisual && win && !win.isDestroyed()) win.showInactive();
+  hiddenForVisual = false;
+}
+
 function confirmFromUi(req: ConfirmRequest): Promise<boolean> {
+  if (hiddenForVisual && win && !win.isDestroyed() && win.isMinimized()) win.showInactive(); // onay penceresi görünsün
   return new Promise((resolve) => {
     const id = randomUUID();
     const done = (ok: boolean) => { clearTimeout(timer); pendingConfirms.delete(id); send('onay-kapat', { id }); resolve(ok); };
@@ -100,8 +114,10 @@ function registerIpc() {
   handle('sor', async (a: { text?: string }) => {
     const text = String(a?.text ?? '').trim().slice(0, 4000);
     if (!text) return { error: 'boş' };
-    const answer = await assistant.ask(text, { text: (d) => send('metin', d), confirm: confirmFromUi });
-    return { text: answer };
+    try {
+      const answer = await assistant.ask(text, { text: (d) => send('metin', d), confirm: confirmFromUi });
+      return { text: answer };
+    } finally { restoreAfterVisual(); }
   });
   handle('ses', async (a: { text?: string }) => {
     const text = String(a?.text ?? '').trim().slice(0, 2500);

@@ -8,6 +8,7 @@ import {
   canOpenFile, canTrash,
   type AppControl, type AppEntry, type FocusInfo, type KeyboardAccess, type AudioControl, type ClipboardAccess, type FileAccess, type FileHit, type FolderKey,
   type RunningApp, type ScreenshotAccess, type WindowControl, type WindowInfo,
+  type ScreenSnapshot, type UiElement, type VisualAccess,
 } from '@jarvis/core';
 import { PsWorker } from './win/ps-worker.js';
 import * as PS from './win/scripts.js';
@@ -226,6 +227,89 @@ export const screenshotAccess: ScreenshotAccess = {
   },
 };
 
+/* ---------- Görsel kontrol (Adım 7) ---------- */
+
+const UI_TYPE: Record<string, string> = {
+  Button: 'düğme', SplitButton: 'düğme', Hyperlink: 'bağlantı', Edit: 'metin kutusu', ComboBox: 'açılır liste', CheckBox: 'onay kutusu',
+  RadioButton: 'seçenek', MenuItem: 'menü', TabItem: 'sekme', ListItem: 'liste öğesi', TreeItem: 'ağaç öğesi', Text: 'yazı',
+};
+const MAX_IMG_W = 1366;
+
+/** Birincil ekranın görüntüsü: fiziksel boyutta alınır, küçültülüp JPEG yapılır. Diske YAZILMAZ. */
+async function captureForVision(): Promise<{ image: Uint8Array; width: number; height: number; scale: number; physW: number; physH: number }> {
+  const d = screen.getPrimaryDisplay();
+  const physW = Math.round(d.size.width * d.scaleFactor), physH = Math.round(d.size.height * d.scaleFactor);
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: physW, height: physH } });
+  const src = sources.find((s) => s.display_id === String(d.id)) ?? sources[0];
+  if (!src || src.thumbnail.isEmpty()) throw new Error('Ekran görüntüsü alınamadı.');
+  let img = src.thumbnail;
+  const real = img.getSize();
+  if (real.width > MAX_IMG_W) img = img.resize({ width: MAX_IMG_W, quality: 'good' });
+  const size = img.getSize();
+  let jpg = img.toJPEG(70);
+  if (jpg.length > 600_000) jpg = img.toJPEG(45); // sunucu istek sınırı (1 MB, base64 ile büyür)
+  return { image: new Uint8Array(jpg), width: size.width, height: size.height, scale: size.width / physW, physW, physH };
+}
+
+export function toElements(raw: unknown, physW: number, physH: number): UiElement[] {
+  const arr = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const out: UiElement[] = [];
+  for (const r of arr as Record<string, unknown>[]) {
+    const x = Number(r.x), y = Number(r.y), w = Number(r.w), h = Number(r.h);
+    if (![x, y, w, h].every(Number.isFinite) || w < 4 || h < 4) continue;
+    const cx = x + w / 2, cy = y + h / 2;
+    if (cx < 0 || cy < 0 || cx >= physW || cy >= physH) continue; // yalnızca birincil ekran
+    const type = String(r.type ?? '');
+    out.push({ name: String(r.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120), type: UI_TYPE[type] ?? type, x, y, w, h });
+  }
+  // Yukarıdan aşağı, soldan sağa
+  return out.sort((a, b) => (Math.abs(a.y - b.y) < 8 ? a.x - b.x : a.y - b.y));
+}
+
+function windowsVisual(beforeVisual?: () => Promise<void>): VisualAccess {
+  return {
+    async ready() { await beforeVisual?.(); },
+    async snapshot(signal) {
+      const shot = await captureForVision();
+      const r = await ps().run<{ app: string; title: string; elements: unknown }>(PS.UI_ELEMENTS, { self: process.pid }, { signal, timeoutMs: 15_000 });
+      const snap: ScreenSnapshot = { image: shot.image, mime: 'image/jpeg', width: shot.width, height: shot.height, scale: shot.scale, elements: toElements(r.elements, shot.physW, shot.physH), app: r.app || undefined, title: r.title || undefined };
+      return snap;
+    },
+    async elementAt(x, y, signal) {
+      const r = await ps().run<{ name: string; type: string; self: boolean } | null>(PS.ELEMENT_AT, { x, y, self: process.pid }, { signal, timeoutMs: 8000 });
+      if (!r) return null;
+      if (r.self) return { name: 'JARVIS penceresi', type: 'pencere' };
+      return { name: String(r.name ?? ''), type: UI_TYPE[r.type] ?? r.type };
+    },
+    async click(x, y, o, signal) { await ps().run(PS.MOUSE_CLICK, { x, y, right: o.button === 'sag', dbl: o.double, self: process.pid }, { signal, timeoutMs: 8000 }); },
+    async scroll(x, y, n, signal) { await ps().run(PS.MOUSE_WHEEL, { x, y, n }, { signal, timeoutMs: 8000 }); },
+    async key(k, signal) {
+      const sk = PS.SENDKEYS[k];
+      if (!sk) throw new Error('Bu tuşa izin yok.');
+      await ps().run(PS.KEY_COMBO, { k: sk, self: process.pid }, { signal, timeoutMs: 8000 });
+    },
+  };
+}
+
+/** Yalnızca test: ekrandaki öğeler dosyadan okunur, fare/tuş işlemleri dosyaya yazılır (ekran görüntüsü gerçek). */
+function testVisual(beforeVisual?: () => Promise<void>): VisualAccess | undefined {
+  const uiFile = process.env.JARVIS_TEST_UI, logFile = process.env.JARVIS_TEST_MOUSE;
+  if (!uiFile || !logFile || IS_WIN) return undefined;
+  const ui = () => JSON.parse(readFileSync(uiFile, 'utf8')) as { app?: string; title?: string; elements: unknown[]; at?: { name: string; type: string } | null };
+  return {
+    async ready() { await beforeVisual?.(); },
+    async snapshot() {
+      const shot = await captureForVision();
+      const u = ui();
+      return { image: shot.image, mime: 'image/jpeg', width: shot.width, height: shot.height, scale: shot.scale, elements: toElements(u.elements, shot.physW, shot.physH), app: u.app, title: u.title };
+    },
+    async elementAt() { const a = ui().at; return a ? { name: a.name, type: UI_TYPE[a.type] ?? a.type } : null; },
+    async click(x, y, o) { appendFileSync(logFile, `tik ${x},${y} ${o.button}${o.double ? ' cift' : ''}\n`); },
+    async scroll(_x, _y, n) { appendFileSync(logFile, `kaydir ${n}\n`); },
+    async key(k) { appendFileSync(logFile, `tus ${k}\n`); },
+  };
+}
+
 /** Yalnızca test (Linux'ta Windows yok): öndeki pencere bir dosyadan okunur, yazılanlar dosyaya eklenir. */
 function testHooks() {
   const focusFile = process.env.JARVIS_TEST_FOCUS;
@@ -237,8 +321,9 @@ function testHooks() {
   };
 }
 
-export function createPcHost() {
+export function createPcHost(opts: { beforeVisual?: () => Promise<void> } = {}) {
   return {
+    visual: IS_WIN ? windowsVisual(opts.beforeVisual) : testVisual(opts.beforeVisual),
     ...testHooks(),
     apps: IS_WIN ? windowsApps() : undefined,
     windows: IS_WIN ? windowsWindows() : undefined,

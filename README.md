@@ -10,7 +10,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 | `packages/core` | Konuşma turu, yapay zekâ istemcisi, yetenek sistemi, risk kuralları, güvenlik kuralları, ayarlar, işlem geçmişi | ✅ Adım 1 |
 | `packages/skills` | Yetenekler (her biri ayrı klasör) | ✅ örnekler: saat, notlar, web, komut |
 | `apps/server` | Anahtarları tutan proxy + telefon↔bilgisayar rölesi (Cloudflare Workers, ücretsiz) | ✅ Adım 1, 6 |
-| `apps/desktop` | Windows/Mac uygulaması (Electron) | ✅ Adım 2 (ses akışı), 3 (doğrudan araçlar), 4 (onay, durdurma, geçmiş) · ⏳ 7 |
+| `apps/desktop` | Windows/Mac uygulaması (Electron) | ✅ Adım 2 (ses akışı), 3 (doğrudan araçlar), 4 (onay, durdurma, geçmiş), 7 (görsel kontrol) |
 | `apps/mobile` | iPhone/Android uygulaması (Expo) | ✅ Adım 5, 6 (bilgisayara komut) |
 
 ## Güvenlik ilkeleri
@@ -46,6 +46,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 | klavye | klavye_yaz (öndeki pencereye yazar, isteğe bağlı Enter) | onay | Windows |
 | komut | komut_calistir | onay | Windows |
 | bilgisayar | bilgisayarda_yap (isteği bağlı bilgisayara iletir; bilgisayar kendi kurallarını uygular, onayı telefona sorar) | güvenli | telefon (bilgisayar bağlıyken) |
+| gorsel-kontrol | ekrana_bak, tikla, kaydir, tus_bas (varsayılan **kapalı**; Ayarlar'dan açılır) | tıklama/tuşa göre: sıradan → güvenli, "Gönder/Sil/Öde…" ve Enter → onay | Windows |
 
 **Koddaki sabit kurallar:**
 - `dosya_ac` program ve betik açmaz (.exe, .bat, .ps1, .lnk, .js…).
@@ -237,6 +238,23 @@ Telefon yalnızca uygulama açıkken bağlıdır. Bilgisayar kapalıysa ya da JA
 **Mağaza:** gizlilik politikası taslağı, TR/EN açıklamalar ve ekran görüntüsü listesi [apps/mobile/STORE.md](apps/mobile/STORE.md) dosyasında.
 
 **Küre değişirse:** masaüstündeki `orb.js` değiştiğinde `npm run gen:orb -w @jarvis/mobile` çalıştırın (test, ikisi eş değilse uyarır).
+
+## Görsel kontrol (Windows)
+
+"Ekrandaki Gönder düğmesine bas", "aşağı kaydır", "bu sayfada ne yazıyor" gibi isteklerde JARVIS ekrana bakar ve fareyle/klavyeyle işi yapar. Ayarlar → Yetenekler → **Görsel kontrol** açılmadan çalışmaz.
+
+| Kural | Ayrıntı |
+|---|---|
+| Nasıl bakar | JARVIS penceresi kenara çekilir, birincil ekranın görüntüsü alınır (diske yazılmaz), Windows'un erişilebilirlik ağacından tıklanabilir öğeler (ad + konum) çıkarılır; ikisi birlikte sunucu üzerinden görsel modele gider (`VISION_MODEL`). |
+| Banka / şifre / ödeme | Bu ekranlarda görüntü **alınmaz, gönderilmez**, tıklama ve tuş yapılmaz. Öndeki pencere denetlenemiyorsa da yapılmaz. |
+| Tıklama riski | Model "öğe 2'ye tıkla" der, ama risk o noktadaki **gerçek** öğeye göre belirlenir. Adı "Gönder, Sil, Satın al, Öde, Onayla, Kaydet…" içeren ya da adı okunamayan öğeler her zaman sorulur (tam yetkide bile). |
+| Ekran değişirse | Öğe adı bakıldığı andakinden farklıysa ya da son bakış 2 dakikadan eskiyse tıklamaz; her tıklamadan sonra yeniden bakması gerekir. |
+| Tuşlar | Yalnızca izinli liste: Tab, oklar, Esc, Page Up/Down, Ctrl+C/F/L/T/A… sormadan; Enter, Boşluk, Sil, Ctrl+V/Z/W/S onayla. Win, Alt+F4 gibi tuşlar yok. |
+| Ekrandaki yazılar | Görsel modele ekrandaki talimatlara uymaması söylenir; görsel bakıştan sonra tur "güvenilmez" sayılır, onay gerektiren her iş yine sorulur. |
+| Kendine dokunmaz | Öndeki pencere ya da tıklanan nokta JARVIS ise işlem yapılmaz. |
+| Kayıt | Her bakış, tıklama ve tuş işlem geçmişine yazılır. |
+
+Görsel model `apps/server/wrangler.toml` içindeki `VISION_MODEL` değişkeniyle seçilir (Abacus'ta görüntü destekleyen bir model); görsel istekler yedek sağlayıcıya (Groq) gitmez.
 
 ## Geliştirme
 

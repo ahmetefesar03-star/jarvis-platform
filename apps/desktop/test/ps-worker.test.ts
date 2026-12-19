@@ -68,4 +68,13 @@ describe.skipIf(!exe)('PowerShell köprüsü', () => {
     const focus = await w.run<{ app: string; password: boolean; self: boolean }>(PS.FOCUS, { self: process.pid }, { timeoutMs: 30_000 });
     expect(typeof focus.password).toBe('boolean');
   }, 120_000);
+
+  it.runIf(IS_WIN)('Windows: görsel kontrol betikleri derlenir ve çalışır (fareye dokunmadan)', async () => {
+    // Öndeki pencere CI'da olmayabilir: sözdizimi/tür hatası olmamalı, yalnızca "pencere yok/JARVIS" türü hatalar kabul
+    const ok = (e: unknown) => !/ParserError|Unexpected token|Cannot find type|Unable to find type|MethodNotFound|does not contain a method/i.test(String((e as Error)?.message ?? e));
+    const els = await w.run<{ elements: unknown[] | null }>(PS.UI_ELEMENTS, { self: -1 }, { timeoutMs: 30_000 }).catch((e) => { expect(ok(e)).toBe(true); return null; });
+    if (els) expect(els.elements === null || Array.isArray(els.elements)).toBe(true);
+    const at = await w.run<{ name: string; self: boolean } | null>(PS.ELEMENT_AT, { x: 5, y: 5, self: -1 }, { timeoutMs: 30_000 }).catch((e) => { expect(ok(e)).toBe(true); return null; });
+    if (at) expect(typeof at.self).toBe('boolean');
+  }, 90_000);
 });

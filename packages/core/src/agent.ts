@@ -1,4 +1,6 @@
-import type { ChatMessage } from './types.js';
+import type { ChatMessage, Risk } from './types.js';
+
+const RANK: Record<Risk, number> = { guvenli: 0, onay: 1, yasak: 2 };
 import type { Settings } from './settings.js';
 import { hostSupports, type Host, type SkillRegistry, type ToolResult } from './skills.js';
 import type { ProxyClient } from './proxy.js';
@@ -82,14 +84,28 @@ export async function runTurn(o: TurnOptions): Promise<TurnResult> {
       return { ok: false, error: `"${name}" bu cihazda kullanılamıyor ya da kapalı.` };
     }
     const base = { ts, skill: found.skill.id, tool: name, args: summarizeArgs(args) };
-    const decision = decide(found.risk, o.settings, tainted);
+    let risk = found.risk;
+    let preparedTitle: string | undefined;
+    if (found.tool.prepare) {
+      let p: { risk?: Risk; title?: string; refuse?: string };
+      try { p = await found.tool.prepare(args, { host: o.host, settings: o.settings, signal: o.signal }); }
+      catch (err) { p = { refuse: String((err as Error)?.message ?? err) }; }
+      check();
+      if (p.refuse) {
+        await o.log.append({ ...base, decision: 'reddet', ok: false, result: summarizeArgs(p.refuse, 200) });
+        return { ok: false, error: p.refuse };
+      }
+      if (p.risk && RANK[p.risk] > RANK[risk]) risk = p.risk;
+      preparedTitle = p.title;
+    }
+    const decision = decide(risk, o.settings, tainted);
     if (decision === 'reddet') {
       await o.log.append({ ...base, decision, ok: false, result: 'yasak' });
       return { ok: false, error: 'Bu işlem güvenlik kuralları gereği yasak; yapılmadı.' };
     }
     let approved: boolean | undefined;
     if (decision === 'onay') {
-      const title = found.tool.describe ? safeDescribe(found.tool.describe, args) : `${found.skill.ad}: ${name} çalıştırılsın mı?`;
+      const title = preparedTitle ? preparedTitle.slice(0, 200) : found.tool.describe ? safeDescribe(found.tool.describe, args) : `${found.skill.ad}: ${name} çalıştırılsın mı?`;
       approved = await o.confirm({ title, detail: summarizeArgs(args, 600), skill: found.skill.id, tool: name });
       check();
       if (!approved) {

@@ -7,7 +7,7 @@ import { createPcHost } from './pc.js';
 const IS_WIN = process.platform === 'win32';
 
 /** Masaüstünün yeteneklere sunduğu imkânlar. Uygulama/pencere/ses yalnızca Windows'ta (Mac: sonra). */
-export function createDesktopHost(): Host {
+export function createDesktopHost(opts: { vision?: Host['vision']; beforeVisual?: () => Promise<void> } = {}): Host {
   return {
     platform: 'masaustu',
     storage: new FileKV(),
@@ -17,7 +17,8 @@ export function createDesktopHost(): Host {
       await shell.openExternal(u.href);
     },
     runCommand: IS_WIN ? runPowerShell : undefined,
-    ...createPcHost(),
+    ...createPcHost({ beforeVisual: opts.beforeVisual }),
+    vision: opts.vision,
   };
 }
 

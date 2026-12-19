@@ -1,6 +1,6 @@
 import type { JsonSchema, Platform, Risk } from './types.js';
 import type { Settings } from './settings.js';
-import type { AppControl, AudioControl, ClipboardAccess, FileAccess, ScreenshotAccess, WindowControl } from './pc.js';
+import type { AppControl, AudioControl, ClipboardAccess, FileAccess, ScreenshotAccess, VisualAccess, WindowControl } from './pc.js';
 
 /**
  * Platformun yeteneklere sunduğu imkânlar. Her uygulama (masaüstü, mobil) kendi Host'unu verir;
@@ -25,6 +25,10 @@ export interface Host {
   keyboard?: KeyboardAccess;
   /** Telefondan bilgisayara uçtan uca şifreli komut (yalnızca bilgisayar bağlıyken). */
   pc?: RemotePc;
+  /** Görsel kontrol: ekran görüntüsü + ekrandaki öğeler, fare ve tuşlar (yalnızca masaüstü). */
+  visual?: VisualAccess;
+  /** Görsel modele soru (sunucu üzerinden; görüntü kaydedilmez). */
+  vision?(req: { text: string; image: Uint8Array; mime: string }, signal: AbortSignal): Promise<string>;
 }
 
 export interface RemotePc {
@@ -36,7 +40,7 @@ export interface KeyboardAccess {
   type(text: string, opts: { enter?: boolean }, signal: AbortSignal): Promise<void>;
 }
 
-export type HostCapability = 'openUrl' | 'runCommand' | 'apps' | 'windows' | 'audio' | 'files' | 'clipboard' | 'screenshot' | 'keyboard' | 'pc';
+export type HostCapability = 'openUrl' | 'runCommand' | 'apps' | 'windows' | 'audio' | 'files' | 'clipboard' | 'screenshot' | 'keyboard' | 'pc' | 'visual' | 'vision';
 
 /** Yetenek bu cihazda çalışabilir mi (gerekli imkânların hepsi var mı). */
 export function hostSupports(skill: Pick<Skill, 'gerekir'>, host?: Partial<Host>): boolean {
@@ -82,6 +86,12 @@ export interface ToolDef<A = Record<string, unknown>> {
   typesText?(args: A): string;
   /** Sonucu dış içerik mi (web sayfası, e-posta, ekran yazısı)? Öyleyse bu turdaki sonraki riskli işler her durumda sorulur. */
   taints?: boolean;
+  /**
+   * Çalıştırmadan ÖNCE (onaydan da önce) çağrılır: riski gerçek duruma göre belirler (ör. tıklanacak öğenin gerçek adı),
+   * onay sorusunu yazar ya da işi hiç yapmaz (refuse). Risk yalnızca YÜKSELTİLEBİLİR: sonuç, aracın kendi riski ile
+   * buradaki riskin büyüğüdür.
+   */
+  prepare?(args: A, ctx: ToolContext): Promise<{ risk?: Risk; title?: string; refuse?: string }>;
   /** Varsayılandan (60 sn) uzun sürebilen araçlar için (ör. onay bekleyen uzak komut). */
   timeoutMs?: number;
   run(args: A, ctx: ToolContext): Promise<ToolResult>;

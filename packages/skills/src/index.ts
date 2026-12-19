@@ -17,6 +17,7 @@ import pano from './pano/index.js';
 import ekranGoruntusu from './ekran-goruntusu/index.js';
 import klavye from './klavye/index.js';
 import bilgisayar from './bilgisayar/index.js';
+import gorsel from './gorsel/index.js';
 
 export const ALL_SKILLS: readonly Skill[] = [
   saat,
@@ -31,6 +32,7 @@ export const ALL_SKILLS: readonly Skill[] = [
   ekranGoruntusu,
   klavye,
   bilgisayar,
+  gorsel,
   komut,
 ];
 

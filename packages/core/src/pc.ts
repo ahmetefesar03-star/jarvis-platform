@@ -94,3 +94,35 @@ export interface ScreenshotAccess {
   /** Ekran görüntüsünü yalnızca bu bilgisayara kaydeder; hiçbir yere göndermez. */
   capture(): Promise<{ path: string; width: number; height: number }>;
 }
+
+/* ---------- Görsel kontrol (Adım 7) ---------- */
+
+/** Öndeki pencerede tıklanabilir/yazılabilir bir öğe. Koordinatlar fiziksel ekran pikseli. */
+export interface UiElement { name: string; type: string; x: number; y: number; w: number; h: number }
+
+export interface ScreenSnapshot {
+  /** JPEG; diske YAZILMAZ, yalnızca görsel modele gönderilir. */
+  image: Uint8Array;
+  mime: 'image/jpeg' | 'image/png';
+  /** Görüntü boyutu (piksel). */
+  width: number;
+  height: number;
+  /** Görüntü pikseli / ekran pikseli (küçültme oranı). */
+  scale: number;
+  elements: UiElement[];
+  app?: string;
+  title?: string;
+}
+
+export type MouseButton = 'sol' | 'sag';
+
+export interface VisualAccess {
+  /** Görsel işten önce: JARVIS penceresi öndeyse küçültülür (ekranı kapatmasın, tıklama ona gitmesin). */
+  ready?(signal?: AbortSignal): Promise<void>;
+  snapshot(signal?: AbortSignal): Promise<ScreenSnapshot>;
+  /** O noktadaki gerçek öğe (Windows UI Automation): yapay zekânın söylediği değil, ekrandaki gerçek ad. */
+  elementAt(x: number, y: number, signal?: AbortSignal): Promise<{ name: string; type: string } | null>;
+  click(x: number, y: number, opts: { button: MouseButton; double: boolean }, signal?: AbortSignal): Promise<void>;
+  scroll(x: number, y: number, notches: number, signal?: AbortSignal): Promise<void>;
+  key(combo: string, signal?: AbortSignal): Promise<void>;
+}

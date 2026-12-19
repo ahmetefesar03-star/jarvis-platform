@@ -19,7 +19,18 @@ export class Assistant {
   private history: ChatMessage[] = [];
   readonly stop = new StopController();
   readonly registry = createRegistry();
-  readonly host = createDesktopHost();
+  /** Görsel işten önce JARVIS penceresini küçültür (main.ts ayarlar). */
+  beforeVisual: () => Promise<void> = async () => {};
+  readonly host = createDesktopHost({
+    beforeVisual: () => this.beforeVisual(),
+    // Ekran görüntüsü yalnızca sunucu üzerinden görsel modele gider; kaydedilmez.
+    vision: async (req, signal) => {
+      const url = `data:${req.mime};base64,${Buffer.from(req.image).toString('base64')}`;
+      const content = [{ type: 'text', text: req.text }, { type: 'image_url', image_url: { url } }];
+      const r = await this.proxy().chat({ messages: [{ role: 'user', content: content as unknown as string }], purpose: 'gorsel', signal });
+      return r.text.trim();
+    },
+  });
 
   constructor(private readonly store: Store, private readonly log: FileActionLog) {}
 
@@ -58,6 +69,8 @@ export class Assistant {
       log: this.log,
       signal,
       onText: ev.text,
+      // Görsel işler (bak → tıkla → bak) daha çok adım sürer
+      maxSteps: 16,
     });
     if (remote) return res.text;
     // Kısa geçmiş: son ~10 tur (araç ayrıntıları dahil). Yarım araç zinciriyle başlamasın.

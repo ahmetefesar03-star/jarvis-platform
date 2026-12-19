@@ -98,6 +98,28 @@ interface IMMDevice { int Activate(ref Guid id, int clsCtx, int p, out IAudioEnd
 interface IMMDeviceEnumerator { int f(); int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint); }
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorComObject { }
 
+public static class JM {
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr e);
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  // Fiziksel piksel: UI Automation, ekran görüntüsü ve fare aynı koordinatları kullansın
+  public static void Dpi() { try { SetProcessDPIAware(); } catch {} }
+  public static int PidAt(int x, int y) {
+    var p = new POINT(); p.X = x; p.Y = y;
+    var h = GetAncestor(WindowFromPoint(p), 2); uint pid; GetWindowThreadProcessId(h, out pid); return (int)pid;
+  }
+  public static void Click(int x, int y, bool right, bool dbl) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(60);
+    uint d = right ? 0x0008u : 0x0002u, u = right ? 0x0010u : 0x0004u;
+    for (int i = 0; i < (dbl ? 2 : 1); i++) { mouse_event(d, 0, 0, 0, UIntPtr.Zero); mouse_event(u, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(70); }
+  }
+  public static void Wheel(int x, int y, int notches) { SetCursorPos(x, y); System.Threading.Thread.Sleep(40); mouse_event(0x0800, 0, 0, -notches * 120, UIntPtr.Zero); }
+}
+
 public static class JA {
   static IAudioEndpointVolume Vol() {
     var en = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
@@ -114,6 +136,8 @@ public static class JA {
 "@
 try { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes } catch {}
 try { Add-Type -AssemblyName System.Windows.Forms } catch {}
+try { Add-Type -AssemblyName WindowsBase } catch {}
+[JM]::Dpi()
 `;
 
 export const WINDOWS_LIST = String.raw`
@@ -223,3 +247,66 @@ if ($pw) { throw 'Odaktaki alan şifre kutusu; yazılmadı.' }
 if ($A.enter) { Start-Sleep -Milliseconds 120; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
 $true
 `;
+
+/* ---------- Görsel kontrol (Adım 7) ---------- */
+
+/** Öndeki pencerenin görünür, tıklanabilir/yazılabilir öğeleri (UI Automation). Koordinatlar fiziksel piksel. */
+export const UI_ELEMENTS = String.raw`
+$h = [JW]::Fg()
+$wpid = [JW]::Pid($h)
+if ($wpid -eq [int]$A.self) { throw 'Öndeki pencere JARVIS.' }
+$name = ''; try { $name = (Get-Process -Id $wpid).ProcessName } catch {}
+$AE = [System.Windows.Automation.AutomationElement]
+$CT = [System.Windows.Automation.ControlType]
+$types = @($CT::Button, $CT::Hyperlink, $CT::Edit, $CT::ComboBox, $CT::CheckBox, $CT::RadioButton, $CT::MenuItem, $CT::TabItem, $CT::ListItem, $CT::SplitButton, $CT::TreeItem)
+$conds = $types | ForEach-Object { New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $_) }
+$or = [System.Windows.Automation.OrCondition]::new([System.Windows.Automation.Condition[]]$conds)
+$vis = New-Object System.Windows.Automation.PropertyCondition($AE::IsOffscreenProperty, $false)
+$cond = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($or, $vis))
+$root = $AE::FromHandle([IntPtr]$h)
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$out = New-Object System.Collections.ArrayList
+foreach ($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)) {
+  if ($out.Count -ge 200 -or $sw.ElapsedMilliseconds -gt 6000) { break }
+  try {
+    $c = $e.Current; $r = $c.BoundingRectangle
+    if ($r.IsEmpty -or $r.Width -lt 4 -or $r.Height -lt 4) { continue }
+    $n = $c.Name; if (-not $n) { $n = $c.HelpText }
+    [void]$out.Add(@{ name = [string]$n; type = $c.ControlType.ProgrammaticName.Replace('ControlType.', ''); x = [int]$r.X; y = [int]$r.Y; w = [int]$r.Width; h = [int]$r.Height })
+  } catch {}
+}
+@{ app = $name; title = [JW]::Title($h); elements = $out }
+`;
+
+/** O noktadaki gerçek öğe: yapay zekânın iddiası değil, ekrandaki ad. */
+export const ELEMENT_AT = String.raw`
+$e = [System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point([double]$A.x, [double]$A.y)))
+if (-not $e) { return $null }
+$c = $e.Current
+$n = $c.Name
+# Metin parçasına denk geldiyse adı olan üst öğeye çık (ör. düğmenin içindeki yazı)
+$w = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+$p = $e; $i = 0
+while ((-not $n) -and $p -and $i -lt 4) { $p = $w.GetParent($p); if ($p) { $n = $p.Current.Name }; $i++ }
+@{ name = [string]$n; type = $c.ControlType.ProgrammaticName.Replace('ControlType.', ''); self = ([JM]::PidAt([int]$A.x, [int]$A.y) -eq [int]$A.self) }
+`;
+
+export const MOUSE_CLICK = String.raw`
+if ([JM]::PidAt([int]$A.x, [int]$A.y) -eq [int]$A.self) { throw 'O noktada JARVIS penceresi var; tıklanmadı.' }
+[JM]::Click([int]$A.x, [int]$A.y, [bool]$A.right, [bool]$A.dbl); $true
+`;
+
+export const MOUSE_WHEEL = String.raw`[JM]::Wheel([int]$A.x, [int]$A.y, [int]$A.n); $true`;
+
+export const KEY_COMBO = String.raw`
+if ([JW]::Pid([JW]::Fg()) -eq [int]$A.self) { throw 'Öndeki pencere JARVIS; tuşa basılmadı.' }
+[System.Windows.Forms.SendKeys]::SendWait([string]$A.k); $true
+`;
+
+/** İzin verilen tuşların SendKeys karşılığı (core/visual.ts KEYS_ALL ile aynı liste). */
+export const SENDKEYS: Record<string, string> = {
+  enter: '{ENTER}', tab: '{TAB}', 'shift+tab': '+{TAB}', esc: '{ESC}', up: '{UP}', down: '{DOWN}', left: '{LEFT}', right: '{RIGHT}',
+  pageup: '{PGUP}', pagedown: '{PGDN}', home: '{HOME}', end: '{END}', backspace: '{BACKSPACE}', delete: '{DELETE}', space: ' ',
+  'ctrl+a': '^a', 'ctrl+c': '^c', 'ctrl+v': '^v', 'ctrl+z': '^z', 'ctrl+f': '^f', 'ctrl+l': '^l', 'ctrl+t': '^t', 'ctrl+w': '^w', 'ctrl+s': '^s',
+  'alt+left': '%{LEFT}', 'alt+right': '%{RIGHT}', f5: '{F5}',
+};

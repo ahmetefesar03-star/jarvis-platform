@@ -14,3 +14,4 @@ export * from './files.js';
 export * from './audio.js';
 export * from './e2e.js';
 export * from './relay.js';
+export * from './visual.js';
