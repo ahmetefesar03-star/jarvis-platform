@@ -10,7 +10,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 | `packages/core` | Konuşma turu, yapay zekâ istemcisi, yetenek sistemi, risk kuralları, güvenlik kuralları, ayarlar, işlem geçmişi | ✅ Adım 1 |
 | `packages/skills` | Yetenekler (her biri ayrı klasör) | ✅ örnekler: saat, notlar, web, komut |
 | `apps/server` | Anahtarları tutan proxy (Cloudflare Workers, ücretsiz) | ✅ Adım 1 |
-| `apps/desktop` | Windows/Mac uygulaması (Electron) | ⏳ Adım 2–4, 7 |
+| `apps/desktop` | Windows/Mac uygulaması (Electron) | ✅ Adım 2 (ses akışı) · ⏳ 3, 4, 7 |
 | `apps/mobile` | iPhone/Android uygulaması (Expo) | ⏳ Adım 5–6 |
 
 ## Güvenlik ilkeleri
@@ -98,6 +98,26 @@ Gerekenler: ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-
 
 **Ücretsiz katman:** Günde 100.000 istek; kişisel kullanım için fazlasıyla yeterli. Yapay zekâ ve ElevenLabs ücretleri kendi hesaplarından düşer.
 
+## Masaüstü uygulaması
+
+**Çalıştırmak (geliştirme):**
+```bash
+npm install
+```
+```bash
+npm run start -w @jarvis/desktop
+```
+
+**İlk açılış:** Ayarlar kendiliğinden açılır → sunucu adresini (`https://jarvis-proxy.<hesabin>.workers.dev`) ve `PAIRING_CODE`'u girip **Eşleştir**. Kod bir kez kullanılır; bilgisayar kendi jetonunu alır ve Windows'un şifreli deposunda (DPAPI) saklar.
+
+**Kullanım:** iki alkış, Boşluk tuşu ya da **KONUŞ** → konuşun → JARVIS cümle cümle sesli cevap verir, ardından bir kez daha dinler; ses gelmezse uyur. "Teşekkürler / tamam / bu kadar" deyince de uyur. Alttaki kutuya yazarak da sorabilirsiniz.
+
+**Acil durdurma:** `Ctrl+Alt+End` (uygulama arkada olsa bile) ya da **■ DURDUR** — konuşmayı, sesi, çalışan komutu ve bekleyen onayı anında keser.
+
+**Kurulum dosyası ve otomatik güncelleme:** GitHub'da **Releases → Draft a new release**, etiket `v0.2.0` gibi → **Publish**. `Masaüstü sürümü` iş akışı `JARVIS-Kurulum-0.2.0.exe` dosyasını derleyip sürüme ekler. Kurulu uygulama açılışta yeni sürümü bulur, indirir, kapatınca kurar.
+
+**Kod imzalama:** İmzasız `.exe` ilk açılışta Windows SmartScreen uyarısı verir ("Ek bilgi → Yine de çalıştır"). Kaldırmak için bir kod imzalama sertifikası gerekir (OV ~yıllık 200–400 $, ya da Azure Trusted Signing ~ayda 10 $). Sertifika alınınca yalnızca iş akışına iki gizli değer eklenir; kod değişmez. Mac için Apple Developer (yıllık 99 $) ile imza + notarization gerekir (Adım 8 sonrası).
+
 ## Geliştirme
 
 ```bash
@@ -108,6 +128,6 @@ npm run ci
 ```
 
 - `npm test`: çekirdek ve sunucu testleri.
-- `npm run ci`: anahtar taraması + tip denetimi + testler.
+- `npm run ci`: anahtar taraması + tip denetimi + testler + masaüstü derlemesi.
 
 Plan ve adımlar: [docs/PLAN.md](docs/PLAN.md)

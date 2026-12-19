@@ -3,7 +3,7 @@
 | # | Adım | Durum |
 |---|---|---|
 | 1 | Ortak çekirdek + proxy sunucu | ✅ |
-| 2 | Masaüstü temel ses akışı (Electron, küre, alkış/buton, ElevenLabs) | ⏳ |
+| 2 | Masaüstü temel ses akışı (Electron, küre, alkış/buton, ElevenLabs) | ✅ |
 | 3 | Doğrudan bilgisayar araçları (uygulama, site, dosya, ses, müzik, pano, ekran görüntüsü, pencere) | ⏳ |
 | 4 | Onay penceresi + acil durdurma (Ctrl+Alt+End) + işlem geçmişi ekranı | ⏳ |
 | 5 | Mobil uygulama (Expo, EAS Build/Update, app.json, eas.json, STORE.md) | ⏳ |

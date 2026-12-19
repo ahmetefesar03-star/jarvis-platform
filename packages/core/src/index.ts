@@ -7,3 +7,4 @@ export * from './actionlog.js';
 export * from './state.js';
 export * from './proxy.js';
 export * from './agent.js';
+export * from './sentences.js';

@@ -1,0 +1,74 @@
+import { app, safeStorage } from 'electron';
+import { mkdirSync, readFileSync, renameSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseSettings, type ActionEntry, type ActionLog, type KeyValueStore, type Settings } from '@jarvis/core';
+
+/** Kullanıcı verisi klasörü (testte JARVIS_DATA_DIR ile değiştirilebilir). */
+export function dataDir(): string {
+  const d = process.env.JARVIS_DATA_DIR || app.getPath('userData');
+  mkdirSync(d, { recursive: true });
+  return d;
+}
+
+function readJson<T>(file: string, fallback: T): T {
+  try { return JSON.parse(readFileSync(file, 'utf8')) as T; } catch { return fallback; }
+}
+/** Yarım yazılmış dosya kalmasın: önce geçici dosyaya, sonra yerine. */
+function writeJson(file: string, value: unknown) {
+  const tmp = file + '.tmp';
+  writeFileSync(tmp, JSON.stringify(value, null, 2));
+  renameSync(tmp, file);
+}
+
+interface Config { proxyUrl?: string; settings?: unknown }
+
+export class Store {
+  private readonly cfgFile = join(dataDir(), 'ayarlar.json');
+  private readonly tokenFile = join(dataDir(), 'cihaz-jetonu.bin');
+
+  get proxyUrl(): string { return readJson<Config>(this.cfgFile, {}).proxyUrl || ''; }
+  set proxyUrl(v: string) { writeJson(this.cfgFile, { ...readJson<Config>(this.cfgFile, {}), proxyUrl: v }); }
+
+  get settings(): Settings { return parseSettings(readJson<Config>(this.cfgFile, {}).settings); }
+  saveSettings(input: unknown): Settings {
+    const s = parseSettings(input);
+    writeJson(this.cfgFile, { ...readJson<Config>(this.cfgFile, {}), settings: s });
+    return s;
+  }
+
+  /** Cihaz jetonu yalnızca işletim sisteminin şifreli deposuyla (Windows: DPAPI) saklanır; düz metin olarak asla. */
+  get token(): string | null {
+    if (!existsSync(this.tokenFile) || !this.canEncrypt()) return null;
+    try { return safeStorage.decryptString(readFileSync(this.tokenFile)); } catch { return null; }
+  }
+  setToken(t: string | null) {
+    if (t === null) { try { writeFileSync(this.tokenFile, ''); } catch { /* yok */ } return; }
+    if (!this.canEncrypt()) throw new Error('Bu bilgisayarda şifreli depolama yok; jeton kaydedilemedi.');
+    writeFileSync(this.tokenFile, safeStorage.encryptString(t));
+  }
+  private canEncrypt(): boolean {
+    // Linux'ta anahtarlık yoksa Electron düz "basic_text" kullanır: yalnızca açıkça test modunda izin verilir.
+    if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text') {
+      if (process.env.JARVIS_TEST_INSECURE_STORAGE !== '1') return false;
+      safeStorage.setUsePlainTextEncryption(true);
+      return true;
+    }
+    return safeStorage.isEncryptionAvailable();
+  }
+}
+
+/** Yeteneklerin küçük verileri (notlar vb.). */
+export class FileKV implements KeyValueStore {
+  private readonly file = join(dataDir(), 'yetenek-verisi.json');
+  async get(key: string) { const v = readJson<Record<string, string>>(this.file, {})[key]; return v ?? null; }
+  async set(key: string, value: string) { const all = readJson<Record<string, string>>(this.file, {}); all[key] = value; writeJson(this.file, all); }
+}
+
+/** İşlem geçmişi: her satır bir JSON (zaman damgası, yetenek, araç, karar, sonuç). */
+export class FileActionLog implements ActionLog {
+  readonly file = join(dataDir(), 'islem-gecmisi.jsonl');
+  append(e: ActionEntry) { appendFileSync(this.file, JSON.stringify(e) + '\n'); }
+  recent(n = 100): ActionEntry[] {
+    try { return readFileSync(this.file, 'utf8').trim().split('\n').filter(Boolean).slice(-n).map((l) => JSON.parse(l) as ActionEntry).reverse(); } catch { return []; }
+  }
+}

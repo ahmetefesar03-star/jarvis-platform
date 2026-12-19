@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>JARVIS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-state="uyku">
+  <header class="top">
+    <span class="brand">JARVIS</span>
+    <span id="status" class="status">Uykuda</span>
+    <span class="spacer"></span>
+    <button id="btn-history" class="link" type="button">GEÇMİŞ</button>
+    <button id="btn-settings" class="link" type="button">AYARLAR</button>
+  </header>
+
+  <main class="stage">
+    <canvas id="orb" aria-hidden="true"></canvas>
+    <div class="captions" aria-live="polite">
+      <p id="you" class="you"></p>
+      <p id="bot" class="bot"></p>
+    </div>
+    <p id="notice" class="notice" hidden></p>
+  </main>
+
+  <footer class="bar">
+    <button id="btn-talk" class="talk" type="button" title="Konuş (Boşluk)">● KONUŞ</button>
+    <form id="ask" class="ask" autocomplete="off">
+      <input id="ask-text" type="text" maxlength="4000" placeholder="Yazarak sorun…" aria-label="Soru">
+    </form>
+    <button id="btn-stop" class="stop" type="button" title="Acil durdurma (Ctrl+Alt+End)" hidden>■ DURDUR</button>
+    <span id="wake-hint" class="hint"></span>
+  </footer>
+
+  <div id="confirm" class="modal" role="alertdialog" aria-labelledby="confirm-title" hidden>
+    <div class="card">
+      <p class="kicker">ONAY GEREKİYOR</p>
+      <h2 id="confirm-title"></h2>
+      <pre id="confirm-detail"></pre>
+      <div class="row">
+        <button id="confirm-no" type="button">Hayır</button>
+        <button id="confirm-yes" type="button" class="primary">Evet, yap</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="settings" class="modal" role="dialog" aria-labelledby="settings-title" hidden>
+    <div class="card wide">
+      <div class="row head"><h2 id="settings-title">Ayarlar</h2><button id="settings-close" class="link" type="button">KAPAT</button></div>
+
+      <section>
+        <h3>Sunucu</h3>
+        <p id="pair-status" class="help"></p>
+        <label>Sunucu adresi <input id="proxy-url" type="url" placeholder="https://jarvis-proxy.hesabiniz.workers.dev" spellcheck="false"></label>
+        <label>Eşleştirme kodu <input id="pair-code" type="password" autocomplete="off" placeholder="Sunucuya girdiğiniz PAIRING_CODE"></label>
+        <div class="row"><button id="pair-btn" type="button" class="primary">Eşleştir</button><button id="unpair-btn" type="button">Eşleşmeyi kaldır</button></div>
+        <p class="help">Kod yalnızca bir kez kullanılır; bilgisayar karşılığında kendi jetonunu alır ve Windows'un şifreli deposunda saklar. API anahtarları bu uygulamada hiç bulunmaz.</p>
+      </section>
+
+      <section>
+        <h3>Ses ve uyanma</h3>
+        <label>ElevenLabs ses kimliği <input id="voice-id" type="text" spellcheck="false"></label>
+        <label>Uyandırma yöntemi
+          <select id="wake-method"><option value="alkis">İki alkış (ve buton)</option><option value="buton">Yalnızca buton / Boşluk tuşu</option></select>
+        </label>
+        <label>Alkış hassasiyeti: <output id="sens-val">5</output><input id="sens" type="range" min="1" max="10" step="1"></label>
+        <label>Konuşma hızı: <output id="rate-val">1.1</output><input id="rate" type="range" min="0.8" max="1.4" step="0.05"></label>
+      </section>
+
+      <section>
+        <h3>Yetenekler</h3>
+        <div id="skills" class="skills"></div>
+        <label class="check"><input id="full-access" type="checkbox"> Tam yetki: onay gerektiren işleri sormadan yap</label>
+        <p class="help">Tam yetki açıkken bile yasak işler yapılmaz; şifre, kart ve banka sayfalarına hiçbir zaman yazı yazılmaz; internetten okunan içerikten sonra gelen komutlar yine sorulur.</p>
+      </section>
+
+      <div class="row"><button id="settings-save" type="button" class="primary">Kaydet</button></div>
+    </div>
+  </div>
+
+  <div id="history" class="modal" role="dialog" aria-labelledby="history-title" hidden>
+    <div class="card wide">
+      <div class="row head"><h2 id="history-title">İşlem geçmişi</h2><button id="history-close" class="link" type="button">KAPAT</button></div>
+      <ol id="history-list" class="history"></ol>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

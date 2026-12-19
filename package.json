@@ -3,16 +3,23 @@
   "private": true,
   "version": "0.1.0",
   "description": "JARVIS: ortak çekirdek, proxy sunucu, masaüstü ve mobil uygulamalar",
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "typecheck": "tsc -b packages/core packages/skills apps/server",
+    "typecheck": "tsc -b packages/core packages/skills apps/server && tsc -p apps/desktop",
     "test": "vitest run",
     "check:secrets": "node scripts/check-secrets.mjs",
-    "ci": "npm run check:secrets && npm run typecheck && npm test"
+    "ci": "npm run check:secrets && npm run typecheck && npm test && npm run build:desktop",
+    "build:desktop": "npm run build -w @jarvis/desktop"
   },
   "devDependencies": {
     "typescript": "^5.6.3",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "@types/node": "^20.17.0"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

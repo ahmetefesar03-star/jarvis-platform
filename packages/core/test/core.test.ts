@@ -182,3 +182,12 @@ describe('konuşma turu', () => {
     expect(log.entries[0]!.args).not.toContain('4111');
   });
 });
+
+import { SentenceSplitter } from '../src/sentences.js';
+describe('cümle bölücü', () => {
+  it('akışı cümlelere böler, kısaltma ve sayılarda bölmez', () => {
+    const s = new SentenceSplitter();
+    const got = [...['Merhaba efen', 'dim. Dr. Ali ', 'geldi! Fiyat 3.', '5 TL oldu. Son'].flatMap((d) => s.push(d)), ...s.flush()];
+    expect(got).toEqual(['Merhaba efendim.', 'Dr. Ali geldi!', 'Fiyat 3.5 TL oldu.', 'Son']);
+  });
+});

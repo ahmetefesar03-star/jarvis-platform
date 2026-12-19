@@ -2,6 +2,7 @@
 node_modules/
 dist/
 build/
+!apps/desktop/build/
 out/
 *.tsbuildinfo
 .turbo/
@@ -32,3 +33,4 @@ service-account*.json
 .DS_Store
 Thumbs.db
 *.log
+release/

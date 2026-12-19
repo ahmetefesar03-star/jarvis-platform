@@ -1,0 +1,33 @@
+{
+  "name": "@jarvis/desktop",
+  "productName": "JARVIS",
+  "version": "0.1.0",
+  "private": true,
+  "author": "Efe",
+  "description": "JARVIS masaüstü uygulaması",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "dist": "node build.mjs && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "@jarvis/core": "*",
+    "@jarvis/skills": "*",
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "^0.24.0"
+  },
+  "build": {
+    "appId": "com.efe.asistan",
+    "productName": "JARVIS",
+    "directories": { "output": "release" },
+    "files": ["dist/**", "package.json"],
+    "win": { "target": "nsis", "icon": "build/icon.ico" },
+    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "JARVIS-Kurulum-${version}.exe" },
+    "publish": [{ "provider": "github", "owner": "ahmetefesar03-star", "repo": "jarvis-platform" }]
+  }
+}

@@ -1,0 +1,164 @@
+/**
+ * Mikrofon: alkış algılama (ham ses, AudioWorklet) + konuşma kaydı (gürültü bastırmalı ses, sessizlikte otomatik biter).
+ */
+export class Microphone {
+  ctx: AudioContext | null = null;
+  private raw: MediaStream | null = null;
+  private speech: MediaStream | null = null;
+  private clapNode: AudioWorkletNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private buf = new Float32Array(1024);
+  level = 0;
+  onDoubleClap: (() => void) | null = null;
+
+  async ensure(): Promise<AudioContext> {
+    if (!this.ctx) this.ctx = new AudioContext();
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
+    return this.ctx;
+  }
+
+  /** Alkışla uyanma: ham (işlenmemiş) ses akışı, çünkü gürültü bastırma alkışı yutar. */
+  async startClap(sensitivity: number): Promise<void> {
+    if (this.clapNode) { this.setSensitivity(sensitivity); return; }
+    const ctx = await this.ensure();
+    this.raw = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    await ctx.audioWorklet.addModule('clap-worklet.js');
+    const src = ctx.createMediaStreamSource(this.raw);
+    this.clapNode = new AudioWorkletNode(ctx, 'clap-detector', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    src.connect(this.clapNode).connect(mute).connect(ctx.destination);
+    this.clapNode.port.onmessage = (e) => { if (e.data?.type === 'double-clap') this.onDoubleClap?.(); };
+    this.setSensitivity(sensitivity);
+  }
+
+  stopClap() {
+    this.clapNode?.disconnect();
+    this.clapNode = null;
+    this.raw?.getTracks().forEach((t) => t.stop());
+    this.raw = null;
+  }
+
+  setSensitivity(v: number) { this.clapNode?.port.postMessage({ type: 'sensitivity', value: v }); }
+
+  private async speechStream(): Promise<MediaStream> {
+    if (this.speech && this.speech.getAudioTracks().some((t) => t.readyState === 'live')) return this.speech;
+    const ctx = await this.ensure();
+    this.speech = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    const src = ctx.createMediaStreamSource(this.speech);
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 170; // fan/klima uğultusu sayılmasın
+    this.analyser = ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+    src.connect(hp).connect(this.analyser);
+    return this.speech;
+  }
+
+  private rms(): number {
+    if (!this.analyser) return 0;
+    this.analyser.getFloatTimeDomainData(this.buf);
+    let s = 0;
+    for (const x of this.buf) s += x * x;
+    return Math.sqrt(s / this.buf.length);
+  }
+
+  /**
+   * Bir cümle kaydeder: konuşma başlayınca kaydı tutar, ~0,9 sn sessizlikte biter.
+   * Hiç konuşulmazsa (noSpeechMs) null döner.
+   */
+  async record(signal: AbortSignal, { noSpeechMs = 6000, silenceMs = 900, maxMs = 15000 } = {}): Promise<{ audio: Uint8Array; mime: string } | null> {
+    const stream = await this.speechStream();
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+    const rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 32000 });
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.start(250);
+    const t0 = performance.now();
+    let floor = 0.004, spoke = false, lastVoice = 0, calib = 0;
+    await new Promise<void>((resolve) => {
+      const tick = () => {
+        if (signal.aborted) return resolve();
+        const now = performance.now();
+        const r = this.rms();
+        this.level = Math.min(1, r * 8);
+        if (now - t0 < 300) { floor = Math.max(floor, r); calib++; return void requestAnimationFrame(tick); } // ilk 0,3 sn: ortam gürültüsü
+        const thr = Math.max(0.012, floor * 2.5);
+        if (r > thr) { if (!spoke) spoke = true; lastVoice = now; }
+        if (!spoke && now - t0 > noSpeechMs) return resolve();
+        if (spoke && now - lastVoice > silenceMs) return resolve();
+        if (now - t0 > maxMs) return resolve();
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    this.level = 0;
+    await new Promise<void>((r) => { rec.onstop = () => r(); rec.stop(); });
+    if (!spoke || signal.aborted) return null;
+    const blob = new Blob(chunks, { type: 'audio/webm' });
+    return { audio: new Uint8Array(await blob.arrayBuffer()), mime: 'audio/webm' };
+  }
+}
+
+/**
+ * Hoparlör: cümleleri sırayla seslendirir. Sıradaki cümlenin sesi, öncekisi çalarken hazırlanır.
+ */
+export class Speaker {
+  private queue: Promise<ArrayBuffer | null>[] = [];
+  private playing: Promise<void> | null = null;
+  private current: AudioBufferSourceNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private buf = new Float32Array(1024);
+  private gen = 0;
+  rate = 1.1;
+
+  constructor(private readonly getCtx: () => Promise<AudioContext>, private readonly fetchAudio: (text: string) => Promise<ArrayBuffer | null>) {}
+
+  get level(): number {
+    if (!this.analyser || !this.current) return 0;
+    this.analyser.getFloatTimeDomainData(this.buf);
+    let s = 0;
+    for (const x of this.buf) s += x * x;
+    return Math.min(1, Math.sqrt(s / this.buf.length) * 6);
+  }
+
+  say(sentence: string) {
+    this.queue.push(this.fetchAudio(sentence).catch(() => null));
+    if (!this.playing) this.playing = this.drain(this.gen);
+  }
+
+  /** Kuyruktaki her şey çalınınca biter. */
+  async done(): Promise<void> { while (this.playing) await this.playing; }
+
+  stop() {
+    this.gen++;
+    this.queue = [];
+    try { this.current?.stop(); } catch { /* zaten durmuş */ }
+    this.current = null;
+  }
+
+  private async drain(gen: number): Promise<void> {
+    try {
+      const ctx = await this.getCtx();
+      if (!this.analyser) { this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 1024; this.analyser.connect(ctx.destination); }
+      while (this.queue.length && gen === this.gen) {
+        const data = await this.queue.shift()!;
+        if (!data || gen !== this.gen) continue;
+        let audio: AudioBuffer;
+        try { audio = await ctx.decodeAudioData(data.slice(0)); } catch { continue; }
+        if (gen !== this.gen) break;
+        await new Promise<void>((resolve) => {
+          const src = ctx.createBufferSource();
+          src.buffer = audio;
+          src.playbackRate.value = this.rate;
+          src.connect(this.analyser!);
+          src.onended = () => resolve();
+          this.current = src;
+          src.start();
+        });
+        this.current = null;
+      }
+    } finally {
+      this.playing = null;
+      if (this.queue.length && gen === this.gen) this.playing = this.drain(gen);
+    }
+  }
+}

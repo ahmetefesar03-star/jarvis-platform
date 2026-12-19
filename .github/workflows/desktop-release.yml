@@ -1,0 +1,25 @@
+name: Masaüstü sürümü
+# GitHub'da "Releases → Draft a new release" ile vX.Y.Z etiketi yayınlanınca Windows kurulum dosyası derlenir ve o sürüme eklenir.
+# Kurulu uygulamalar güncellemeyi buradan (latest.yml) otomatik bulur.
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Sürüm numarasını etiketten al
+        shell: bash
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version -w @jarvis/desktop
+      - name: Derle ve sürüme yükle
+        run: npm run build -w @jarvis/desktop && npx -w @jarvis/desktop electron-builder --win nsis --x64 --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

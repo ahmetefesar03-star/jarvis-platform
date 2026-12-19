@@ -1,0 +1,301 @@
+import { SentenceSplitter, StateMachine, type AssistantState, type ActionEntry } from '@jarvis/core';
+import { Orb } from './orb.js';
+import { Microphone, Speaker } from './audio.js';
+
+type Res<T> = T & { error?: string; stopped?: boolean; kind?: string };
+interface SkillInfo { id: string; ad: string; aciklama: string; risk: string; acik: boolean }
+interface Durum { paired: boolean; proxyUrl: string | null; settings: any; stopShortcut: string; skills: SkillInfo[] }
+interface JarvisApi {
+  durum(): Promise<Durum>;
+  eslestir(url: string, code: string): Promise<Res<{ ok?: boolean }>>;
+  eslesmeyiKaldir(): Promise<unknown>;
+  ayarKaydet(s: unknown): Promise<Res<{ settings: any }>>;
+  sor(text: string): Promise<Res<{ text?: string }>>;
+  ses(text: string): Promise<Res<{ audio?: Uint8Array }>>;
+  yaziyaCevir(audio: Uint8Array, mime: string): Promise<Res<{ text?: string }>>;
+  onayCevap(id: string, ok: boolean): Promise<unknown>;
+  durdur(): Promise<unknown>;
+  unut(): Promise<unknown>;
+  gecmis(): Promise<{ entries: ActionEntry[] }>;
+  onMetin(cb: (d: string) => void): () => void;
+  onOnay(cb: (p: { id: string; title: string; detail?: string }) => void): () => void;
+  onOnayKapat(cb: (p: { id: string }) => void): () => void;
+  onDurduruldu(cb: (p: { source: string }) => void): () => void;
+}
+const api = (window as unknown as { jarvis: JarvisApi }).jarvis;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const STATUS: Record<AssistantState, string> = { uyku: 'Uykuda', dinliyor: 'Dinliyorum', dusunuyor: 'Düşünüyorum', konusuyor: 'Konuşuyorum' };
+const sm = new StateMachine();
+const mic = new Microphone();
+const speaker = new Speaker(() => mic.ensure(), async (text) => {
+  const r = await api.ses(text);
+  if (r.error || !r.audio) { if (!r.stopped) notice(r.error ?? 'Ses alınamadı'); return null; }
+  return r.audio.buffer.slice(r.audio.byteOffset, r.audio.byteOffset + r.audio.byteLength) as ArrayBuffer;
+});
+const orb = new Orb($('orb') as HTMLCanvasElement, () => (sm.state === 'konusuyor' ? speaker.level : mic.level));
+orb.start();
+
+let durum: Durum | null = null;
+let session: AbortController | null = null; // şu anki konuşma turu
+
+sm.on((s) => {
+  document.body.dataset.state = s;
+  $('status').textContent = STATUS[s];
+  orb.setState(s);
+  $('btn-stop').hidden = s === 'uyku';
+});
+
+let noticeTimer = 0;
+function notice(text: string, ms = 6000) {
+  const n = $('notice');
+  n.textContent = text;
+  n.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => { n.hidden = true; }, ms);
+}
+
+/* ---------- Konuşma akışı ---------- */
+
+let splitter = new SentenceSplitter();
+let spoken = false;
+api.onMetin((d) => {
+  if (!session) return;
+  $('bot').textContent += d;
+  for (const s of splitter.push(d)) { spoken = true; speaker.say(s); sm.set('konusuyor'); }
+});
+
+/** Bir soruyu sunucuya gönderir, cevabı yazar ve cümle cümle seslendirir. */
+async function ask(text: string, signal: AbortSignal): Promise<boolean> {
+  $('you').textContent = text;
+  $('bot').textContent = '';
+  splitter = new SentenceSplitter();
+  spoken = false;
+  sm.set('dusunuyor');
+  const r = await api.sor(text);
+  if (signal.aborted) return false;
+  if (r.error) {
+    if (!r.stopped) { notice(r.kind === 'auth' ? 'Sunucu eşleşmesi geçersiz; Ayarlar’dan yeniden eşleştirin.' : r.error); }
+    return false;
+  }
+  // Akışta parça gelmediyse (ör. yalnızca araç sonucu) tam cevabı kullan
+  if (!$('bot').textContent && r.text) $('bot').textContent = r.text;
+  for (const s of splitter.flush()) { spoken = true; speaker.say(s); }
+  if (!spoken && r.text) speaker.say(r.text);
+  sm.set('konusuyor');
+  await speaker.done();
+  return !signal.aborted;
+}
+
+/** Uyanınca: dinle → yazıya çevir → sor → konuş; cevaptan sonra bir kez daha dinler, ses yoksa uyur. */
+async function wake() {
+  if (session) return;
+  if (!durum?.paired) { openSettings(); notice('Önce sunucuyla eşleştirin.'); return; }
+  const ctl = new AbortController();
+  session = ctl;
+  try {
+    for (let turn = 0; turn < 8 && !ctl.signal.aborted; turn++) {
+      sm.set('dinliyor');
+      const rec = await mic.record(ctl.signal, { noSpeechMs: turn === 0 ? 6000 : 5000 });
+      if (!rec || ctl.signal.aborted) break;
+      sm.set('dusunuyor');
+      const stt = await api.yaziyaCevir(rec.audio, rec.mime);
+      if (ctl.signal.aborted) break;
+      if (stt.error) { if (!stt.stopped) notice(stt.error); break; }
+      const text = (stt.text ?? '').trim();
+      if (!text) { notice('Anlayamadım, tekrar söyler misiniz?', 3000); continue; }
+      if (/^(teşekkürler|sağ ol|tamam(dır)?|bu kadar|uyu|görüşürüz)[.!]?$/i.test(text)) { $('you').textContent = text; break; }
+      if (!(await ask(text, ctl.signal))) break;
+    }
+  } catch (err) {
+    notice(micError(err));
+  } finally {
+    if (session === ctl) session = null;
+    sm.reset();
+    mic.level = 0;
+  }
+}
+
+function micError(err: unknown): string {
+  const name = (err as Error)?.name;
+  if (name === 'NotAllowedError') return 'Mikrofon izni verilmedi.';
+  if (name === 'NotFoundError') return 'Mikrofon bulunamadı.';
+  return String((err as Error)?.message ?? err);
+}
+
+async function typed(text: string) {
+  if (!durum?.paired) { openSettings(); notice('Önce sunucuyla eşleştirin.'); return; }
+  stopLocal();
+  const ctl = new AbortController();
+  session = ctl;
+  try { await ask(text, ctl.signal); } finally { if (session === ctl) session = null; sm.reset(); }
+}
+
+/** Arayüzdeki her şeyi keser (ses, kayıt). Ana süreçteki işleri api.durdur keser. */
+function stopLocal() {
+  session?.abort();
+  session = null;
+  speaker.stop();
+  closeConfirm();
+  sm.reset();
+}
+
+api.onDurduruldu(() => { stopLocal(); notice('Durduruldu.', 2500); });
+$('btn-stop').addEventListener('click', () => { stopLocal(); void api.durdur(); });
+$('btn-talk').addEventListener('click', () => { if (session) { stopLocal(); void api.durdur(); } else void wake(); });
+$('ask').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $<HTMLInputElement>('ask-text');
+  const t = input.value.trim();
+  if (!t) return;
+  input.value = '';
+  input.blur();
+  void typed(t);
+});
+document.addEventListener('keydown', (e) => {
+  const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
+  if (e.code === 'Space' && !inField && !anyModalOpen()) { e.preventDefault(); if (!session) void wake(); }
+  if (e.key === 'Escape') { if (!$('confirm').hidden) answerConfirm(false); else closeModals(); }
+});
+mic.onDoubleClap = () => { if (!session && !anyModalOpen()) void wake(); };
+
+/* ---------- Onay penceresi ---------- */
+
+let confirmId: string | null = null;
+api.onOnay((p) => {
+  confirmId = p.id;
+  $('confirm-title').textContent = p.title;
+  $('confirm-detail').textContent = p.detail ?? '';
+  $('confirm-detail').hidden = !p.detail;
+  $('confirm').hidden = false;
+  $('confirm-no').focus();
+  speaker.say(p.title + ' Onaylıyor musunuz?');
+});
+api.onOnayKapat((p) => { if (p.id === confirmId) closeConfirm(); });
+function closeConfirm() { $('confirm').hidden = true; confirmId = null; }
+function answerConfirm(ok: boolean) {
+  if (!confirmId) return;
+  void api.onayCevap(confirmId, ok);
+  closeConfirm();
+}
+$('confirm-yes').addEventListener('click', () => answerConfirm(true));
+$('confirm-no').addEventListener('click', () => answerConfirm(false));
+
+/* ---------- Ayarlar ---------- */
+
+const anyModalOpen = () => !$('settings').hidden || !$('history').hidden || !$('confirm').hidden;
+function closeModals() { $('settings').hidden = true; $('history').hidden = true; }
+
+function renderSettings() {
+  if (!durum) return;
+  const s = durum.settings;
+  $('pair-status').textContent = durum.paired ? `Eşleşmiş: ${durum.proxyUrl}` : 'Eşleşmemiş. Sunucu adresini ve eşleştirme kodunu girin.';
+  const urlInput = $<HTMLInputElement>('proxy-url');
+  if (durum.proxyUrl) urlInput.value = durum.proxyUrl; // başarısız denemede yazılan adres silinmesin
+  $('unpair-btn').hidden = !durum.paired;
+  $<HTMLInputElement>('voice-id').value = s.voiceId;
+  $<HTMLSelectElement>('wake-method').value = s.wakeMethod;
+  $<HTMLInputElement>('sens').value = String(s.clapSensitivity);
+  $('sens-val').textContent = String(s.clapSensitivity);
+  $<HTMLInputElement>('rate').value = String(s.speechRate);
+  $('rate-val').textContent = Number(s.speechRate).toFixed(2);
+  $<HTMLInputElement>('full-access').checked = Boolean(s.fullAccess);
+  const box = $('skills');
+  box.replaceChildren();
+  const RISK: Record<string, string> = { guvenli: 'güvenli', onay: 'onay gerekir', yasak: 'yasak' };
+  for (const sk of durum.skills) {
+    const label = document.createElement('label');
+    label.className = 'check';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.dataset.skill = sk.id;
+    cb.checked = sk.acik;
+    const name = document.createElement('span');
+    name.textContent = ` ${sk.ad} — ${sk.aciklama} `;
+    const badge = document.createElement('small');
+    badge.className = `risk ${sk.risk}`;
+    badge.textContent = RISK[sk.risk] ?? sk.risk;
+    label.append(cb, name, badge);
+    box.append(label);
+  }
+}
+
+function openSettings() { renderSettings(); $('settings').hidden = false; }
+$('btn-settings').addEventListener('click', openSettings);
+$('settings-close').addEventListener('click', () => { $('settings').hidden = true; });
+$('sens').addEventListener('input', () => { $('sens-val').textContent = $<HTMLInputElement>('sens').value; });
+$('rate').addEventListener('input', () => { $('rate-val').textContent = Number($<HTMLInputElement>('rate').value).toFixed(2); });
+
+$('pair-btn').addEventListener('click', async () => {
+  const btn = $<HTMLButtonElement>('pair-btn');
+  btn.disabled = true;
+  try {
+    const r = await api.eslestir($<HTMLInputElement>('proxy-url').value.trim(), $<HTMLInputElement>('pair-code').value);
+    $<HTMLInputElement>('pair-code').value = '';
+    if (r.error) notice(`Eşleşme olmadı: ${r.error}`);
+    else notice('Eşleşme tamam. Artık konuşabilirsiniz.', 3000);
+    await refresh();
+    renderSettings();
+  } finally { btn.disabled = false; }
+});
+$('unpair-btn').addEventListener('click', async () => { await api.eslesmeyiKaldir(); await refresh(); renderSettings(); });
+
+$('settings-save').addEventListener('click', async () => {
+  if (!durum) return;
+  const skills: Record<string, boolean> = {};
+  for (const cb of $('skills').querySelectorAll<HTMLInputElement>('input[data-skill]')) skills[cb.dataset.skill!] = cb.checked;
+  const fullAccess = $<HTMLInputElement>('full-access').checked;
+  if (fullAccess && !durum.settings.fullAccess && !window.confirm('Tam yetki açılsın mı? Onay gerektiren işler (komut çalıştırma, silme vb.) sormadan yapılacak.')) return;
+  const r = await api.ayarKaydet({
+    voiceId: $<HTMLInputElement>('voice-id').value.trim(),
+    wakeMethod: $<HTMLSelectElement>('wake-method').value,
+    clapSensitivity: Number($<HTMLInputElement>('sens').value),
+    speechRate: Number($<HTMLInputElement>('rate').value),
+    fullAccess,
+    skills,
+  });
+  if (r.error) { notice(r.error); return; }
+  await refresh();
+  $('settings').hidden = true;
+  notice('Ayarlar kaydedildi.', 2000);
+});
+
+/* ---------- Geçmiş ---------- */
+
+$('btn-history').addEventListener('click', async () => {
+  const { entries } = await api.gecmis();
+  const list = $('history-list');
+  list.replaceChildren();
+  const DEC: Record<string, string> = { calistir: 'yapıldı', onay: 'onaylı', reddet: 'reddedildi', durduruldu: 'durduruldu' };
+  for (const e of entries) { // en yenisi üstte
+    const li = document.createElement('li');
+    const t = new Date(e.ts).toLocaleString('tr-TR');
+    const state = e.decision === 'onay' ? (e.approved ? 'onaylandı' : 'onaylanmadı') : (DEC[e.decision] ?? e.decision);
+    li.textContent = `${t} · ${e.skill}/${e.tool} · ${state}${e.ok === false ? ' · hata' : ''} · ${e.args}`;
+    list.append(li);
+  }
+  if (!entries.length) list.textContent = 'Henüz kayıtlı işlem yok.';
+  $('history').hidden = false;
+});
+$('history-close').addEventListener('click', () => { $('history').hidden = true; });
+
+/* ---------- Başlangıç ---------- */
+
+async function applyWake() {
+  const s = durum?.settings;
+  speaker.rate = s?.speechRate ?? 1.1;
+  if (s?.wakeMethod === 'alkis') {
+    try { await mic.startClap(s.clapSensitivity); $('wake-hint').textContent = `İki alkış, Boşluk ya da KONUŞ · Durdur: ${durum!.stopShortcut}`; }
+    catch (err) { $('wake-hint').textContent = 'Alkış dinlenemiyor: ' + micError(err); }
+  } else {
+    mic.stopClap();
+    $('wake-hint').textContent = `Boşluk ya da KONUŞ · Durdur: ${durum!.stopShortcut}`;
+  }
+}
+
+async function refresh() {
+  durum = await api.durum();
+  await applyWake();
+}
+
+void refresh().then(() => { if (!durum?.paired) openSettings(); });
