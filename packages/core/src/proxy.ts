@@ -1,0 +1,147 @@
+import type { ChatMessage, ToolCall } from './types.js';
+
+/**
+ * Proxy sunucu istemcisi. Uygulamalar API anahtarı TUTMAZ; yalnızca sunucu adresini ve
+ * eşleştirmede alınan cihaz jetonunu bilir (jeton cihazın güvenli deposunda durur, kodda değil).
+ */
+export type ProxyErrorKind = 'auth' | 'quota' | 'net' | 'server' | 'bad_request';
+
+export class ProxyError extends Error {
+  constructor(message: string, readonly kind: ProxyErrorKind, readonly status = 0) { super(message); this.name = 'ProxyError'; }
+}
+
+export interface ProxyOptions {
+  baseUrl: string;
+  /** Cihaz jetonu (güvenli depodan okunur). */
+  token: () => string | null | Promise<string | null>;
+  fetch?: typeof fetch;
+}
+
+export interface ChatRequest {
+  messages: ChatMessage[];
+  tools?: unknown[];
+  signal?: AbortSignal;
+  /** Görsel kontrol vb. için özel model isteği; sunucu izin listesine bakar. */
+  purpose?: 'sohbet' | 'gorsel';
+}
+
+export interface ChatResult { text: string; toolCalls: ToolCall[]; provider?: string }
+
+export class ProxyClient {
+  private readonly base: string;
+  private readonly f: typeof fetch;
+
+  constructor(private readonly opts: ProxyOptions) {
+    this.base = opts.baseUrl.replace(/\/+$/, '');
+    this.f = opts.fetch ?? ((...a) => fetch(...a));
+  }
+
+  /** İlk kurulum: sunucudaki eşleştirme koduyla cihaz jetonu alır. Jetonu çağıran güvenli depoya yazar. */
+  static async pair(baseUrl: string, pairingCode: string, deviceName: string, f: typeof fetch = fetch): Promise<string> {
+    const r = await f(`${baseUrl.replace(/\/+$/, '')}/v1/devices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: pairingCode, name: deviceName }),
+    });
+    const j = (await r.json().catch(() => ({}))) as { token?: string; error?: string };
+    if (!r.ok || !j.token) throw new ProxyError(j.error || `Eşleştirme başarısız (${r.status})`, r.status === 401 || r.status === 403 ? 'auth' : 'server', r.status);
+    return j.token;
+  }
+
+  private async headers(extra: Record<string, string> = {}): Promise<Record<string, string>> {
+    const t = await this.opts.token();
+    if (!t) throw new ProxyError('Bu cihaz sunucuyla eşleştirilmemiş. Ayarlar → Sunucu bölümünden eşleştirin.', 'auth');
+    return { Authorization: `Bearer ${t}`, ...extra };
+  }
+
+  private async send(path: string, init: RequestInit): Promise<Response> {
+    let r: Response;
+    try {
+      r = await this.f(this.base + path, init);
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw err;
+      throw new ProxyError('Sunucuya ulaşılamadı. İnternet bağlantısını kontrol edin.', 'net');
+    }
+    if (r.ok) return r;
+    const j = (await r.json().catch(() => ({}))) as { error?: string };
+    const msg = j.error || `Sunucu hatası (${r.status})`;
+    if (r.status === 401 || r.status === 403) throw new ProxyError(msg, 'auth', r.status);
+    if (r.status === 429 || r.status === 402) throw new ProxyError(msg, 'quota', r.status);
+    if (r.status === 400 || r.status === 413) throw new ProxyError(msg, 'bad_request', r.status);
+    throw new ProxyError(msg, 'server', r.status);
+  }
+
+  /** Akışlı sohbet: metin parçaları geldikçe onText çağrılır; araç çağrıları birleştirilip döner. */
+  async chat(req: ChatRequest, onText?: (delta: string) => void): Promise<ChatResult> {
+    const r = await this.send('/v1/chat', {
+      method: 'POST',
+      headers: await this.headers({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
+      body: JSON.stringify({ messages: req.messages, tools: req.tools, purpose: req.purpose ?? 'sohbet' }),
+      signal: req.signal ?? null,
+    });
+    const provider = r.headers.get('x-jarvis-provider') ?? undefined;
+    if (!r.body) throw new ProxyError('Sunucu boş cevap verdi.', 'server');
+    return { ...(await readSse(r.body, onText)), ...(provider ? { provider } : {}) };
+  }
+
+  /** Metni sese çevirir (ElevenLabs, sunucu üzerinden). Dönen cevabın gövdesi mp3 akışıdır. */
+  async tts(text: string, voiceId: string, signal?: AbortSignal): Promise<Response> {
+    return this.send('/v1/tts', {
+      method: 'POST',
+      headers: await this.headers({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ text, voiceId }),
+      signal: signal ?? null,
+    });
+  }
+
+  /** Konuşmayı yazıya çevirir. */
+  async stt(audio: Blob | ArrayBuffer | Uint8Array, mime: string, signal?: AbortSignal): Promise<string> {
+    const r = await this.send('/v1/stt', {
+      method: 'POST',
+      headers: await this.headers({ 'Content-Type': mime }),
+      body: audio as BodyInit,
+      signal: signal ?? null,
+    });
+    const j = (await r.json()) as { text?: string };
+    return String(j.text ?? '').trim();
+  }
+}
+
+/** OpenAI uyumlu SSE akışını okur. */
+export async function readSse(body: ReadableStream<Uint8Array>, onText?: (d: string) => void): Promise<{ text: string; toolCalls: ToolCall[] }> {
+  const reader = body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let text = '';
+  const calls: { id: string; name: string; args: string }[] = [];
+  const handle = (line: string) => {
+    if (!line.startsWith('data:')) return;
+    const data = line.slice(5).trim();
+    if (!data || data === '[DONE]') return;
+    let j: any;
+    try { j = JSON.parse(data); } catch { return; }
+    if (j.error) throw new ProxyError(String(j.error.message ?? j.error), 'server');
+    const delta = j.choices?.[0]?.delta;
+    if (!delta) return;
+    if (typeof delta.content === 'string' && delta.content) { text += delta.content; onText?.(delta.content); }
+    for (const tc of delta.tool_calls ?? []) {
+      const i = Number(tc.index ?? 0);
+      const c = (calls[i] ??= { id: '', name: '', args: '' });
+      if (tc.id) c.id = tc.id;
+      if (tc.function?.name) c.name += tc.function.name;
+      if (tc.function?.arguments) c.args += tc.function.arguments;
+    }
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buf.indexOf('\n')) >= 0) { handle(buf.slice(0, nl).replace(/\r$/, '')); buf = buf.slice(nl + 1); }
+  }
+  if (buf) handle(buf);
+  const toolCalls: ToolCall[] = calls.filter(Boolean).filter((c) => c.name).map((c, i) => ({
+    id: c.id || `call_${i}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' },
+  }));
+  return { text, toolCalls };
+}

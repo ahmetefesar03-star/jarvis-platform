@@ -1,0 +1,18 @@
+# Cloudflare Workers yapılandırması. GİZLİ DEĞER YAZMAYIN: anahtarlar `wrangler secret put` ile girilir.
+name = "jarvis-proxy"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+
+# Eşleşmiş cihazların jetonları (yalnızca SHA-256 özetleri saklanır).
+# `npx wrangler kv namespace create DEVICES` çıktısındaki id'yi buraya yazın (id gizli değildir).
+[[kv_namespaces]]
+binding = "DEVICES"
+id = "BURAYA_KV_ID"
+
+[vars]
+# Model seçimi (gizli değil). Boş bırakılırsa koddaki varsayılanlar kullanılır.
+CHAT_MODEL = "gpt-4.1"
+VISION_MODEL = "claude-sonnet-4-5-20250929"
+GROQ_MODEL = "llama-3.3-70b-versatile"
+STT_MODEL = "whisper-large-v3-turbo"
+TTS_MODEL = "eleven_flash_v2_5"

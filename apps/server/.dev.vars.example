@@ -1,0 +1,6 @@
+# Yerel deneme için ÖRNEK. Kopyalayıp .dev.vars yapın (.dev.vars git'e girmez).
+# Canlı sunucuda bunlar `npx wrangler secret put AD` ile girilir.
+PAIRING_CODE=<en-az-16-karakter-rastgele-bir-kod>
+ABACUS_KEY=<abacus-anahtari>
+GROQ_KEY=<groq-anahtari>
+ELEVENLABS_KEY=<elevenlabs-anahtari>

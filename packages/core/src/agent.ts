@@ -1,0 +1,135 @@
+import type { ChatMessage } from './types.js';
+import type { Settings } from './settings.js';
+import type { Host, SkillRegistry, ToolResult } from './skills.js';
+import type { ProxyClient } from './proxy.js';
+import { decide } from './policy.js';
+import { summarizeArgs, type ActionLog } from './actionlog.js';
+
+export interface ConfirmRequest {
+  /** Kullanıcıya okunacak/gösterilecek soru: "Masaüstündeki rapor.docx silinsin mi?" */
+  title: string;
+  detail: string;
+  skill: string;
+  tool: string;
+}
+
+export interface TurnOptions {
+  userText: string;
+  system: string;
+  history?: ChatMessage[];
+  registry: SkillRegistry;
+  host: Host;
+  settings: Settings;
+  proxy: Pick<ProxyClient, 'chat'>;
+  /** Sesli ya da tıklamalı onay. false → işlem yapılmaz. */
+  confirm(req: ConfirmRequest): Promise<boolean>;
+  log: ActionLog;
+  signal: AbortSignal;
+  onText?(delta: string): void;
+  /** Bu tur internetten okunan içerik ya da ekran görüntüsü içeriyor mu (gizli talimat riski). */
+  tainted?: boolean;
+  maxSteps?: number;
+  /** Tek bir aracın en uzun süresi. */
+  toolTimeoutMs?: number;
+}
+
+export interface TurnResult { text: string; messages: ChatMessage[]; steps: number }
+
+export class StoppedError extends Error {
+  constructor() { super('Durduruldu'); this.name = 'AbortError'; }
+}
+
+/**
+ * Bir konuşma turu: yapay zekâya sorar, istediği araçları risk kuralına göre çalıştırır
+ * (gerekirse onay ister), sonucu geri verir; araç kalmayınca son cevabı döndürür.
+ */
+export async function runTurn(o: TurnOptions): Promise<TurnResult> {
+  const maxSteps = o.maxSteps ?? 8;
+  const tools = o.registry.toolSchemas(o.host.platform, o.settings);
+  const messages: ChatMessage[] = [{ role: 'system', content: o.system }, ...(o.history ?? []), { role: 'user', content: o.userText }];
+  let tainted = Boolean(o.tainted);
+  const check = () => { if (o.signal.aborted) throw new StoppedError(); };
+
+  for (let step = 1; step <= maxSteps; step++) {
+    check();
+    const res = await o.proxy.chat({ messages, tools: tools.length ? tools : undefined, signal: o.signal }, o.onText);
+    check();
+    if (!res.toolCalls.length) {
+      messages.push({ role: 'assistant', content: res.text });
+      return { text: res.text, messages: messages.slice(1), steps: step };
+    }
+    messages.push({ role: 'assistant', content: res.text || null, tool_calls: res.toolCalls });
+
+    for (const call of res.toolCalls) {
+      check();
+      const out = await runOne(call.function.name, call.function.arguments);
+      messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(out.ok ? { sonuc: out.result } : { hata: out.error }).slice(0, 8000) });
+    }
+  }
+  const text = 'Bu iş çok fazla adım sürdü, burada durdum.';
+  messages.push({ role: 'assistant', content: text });
+  return { text, messages: messages.slice(1), steps: maxSteps };
+
+  async function runOne(name: string, rawArgs: string): Promise<ToolResult> {
+    const ts = new Date().toISOString();
+    const found = o.registry.find(name);
+    let args: Record<string, unknown> = {};
+    try { args = rawArgs ? JSON.parse(rawArgs) : {}; } catch { return { ok: false, error: 'Araç parametreleri okunamadı (geçersiz JSON).' }; }
+    if (!found || !found.skill.platformlar.includes(o.host.platform) || !o.registry.isEnabled(found.skill, o.settings)) {
+      return { ok: false, error: `"${name}" bu cihazda kullanılamıyor ya da kapalı.` };
+    }
+    const base = { ts, skill: found.skill.id, tool: name, args: summarizeArgs(args) };
+    const decision = decide(found.risk, o.settings, tainted);
+    if (decision === 'reddet') {
+      await o.log.append({ ...base, decision, ok: false, result: 'yasak' });
+      return { ok: false, error: 'Bu işlem güvenlik kuralları gereği yasak; yapılmadı.' };
+    }
+    let approved: boolean | undefined;
+    if (decision === 'onay') {
+      const title = found.tool.describe ? safeDescribe(found.tool.describe, args) : `${found.skill.ad}: ${name} çalıştırılsın mı?`;
+      approved = await o.confirm({ title, detail: summarizeArgs(args, 600), skill: found.skill.id, tool: name });
+      check();
+      if (!approved) {
+        await o.log.append({ ...base, decision, approved: false, ok: false, result: 'kullanıcı onaylamadı' });
+        return { ok: false, error: 'Kullanıcı bu işlemi onaylamadı; yapılmadı. Başka yoldan deneme.' };
+      }
+    }
+    const t0 = Date.now();
+    const ac = new AbortController();
+    const onAbort = () => ac.abort();
+    o.signal.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => ac.abort(), o.toolTimeoutMs ?? 60_000);
+    let out: ToolResult;
+    try {
+      out = await found.tool.run(args, { host: o.host, settings: o.settings, signal: ac.signal });
+    } catch (err) {
+      out = { ok: false, error: o.signal.aborted ? 'Durduruldu.' : ac.signal.aborted ? 'Zaman aşımı.' : String((err as Error)?.message ?? err) };
+    } finally {
+      clearTimeout(timer);
+      o.signal.removeEventListener('abort', onAbort);
+    }
+    if (found.tool.taints) tainted = true; // dış içerik okundu: bundan sonraki riskli işler sorulur
+    await o.log.append({
+      ...base, decision: o.signal.aborted ? 'durduruldu' : decision, ...(approved !== undefined ? { approved } : {}),
+      ok: out.ok, result: summarizeArgs(out.ok ? out.result : out.error, 200), ms: Date.now() - t0,
+    });
+    check();
+    return out;
+  }
+}
+
+function safeDescribe(fn: (a: any) => string, args: unknown): string {
+  try { return String(fn(args)).slice(0, 200); } catch { return 'Bu işlem yapılsın mı?'; }
+}
+
+/** Acil durdurma: her tur bu denetleyiciden sinyal alır; stopAll() hepsini anında keser. */
+export class StopController {
+  private ac = new AbortController();
+  get signal(): AbortSignal { return this.ac.signal; }
+  /** Yeni bir iş başlarken çağrılır (önceki durdurulmuşsa temiz sinyal verir). */
+  begin(): AbortSignal {
+    if (this.ac.signal.aborted) this.ac = new AbortController();
+    return this.ac.signal;
+  }
+  stopAll(): void { this.ac.abort(); this.ac = new AbortController(); }
+}

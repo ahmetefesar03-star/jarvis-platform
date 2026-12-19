@@ -1,1 +1,113 @@
-# jarvis-platform
+# JARVIS Platform
+
+Sesli asistan JARVIS'in üç parçalı yeni sürümü: **ortak çekirdek + proxy sunucu + masaüstü + mobil**.
+Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağımsız çalışmaya devam eder.
+
+## Klasörler
+
+| Klasör | Ne | Durum |
+|---|---|---|
+| `packages/core` | Konuşma turu, yapay zekâ istemcisi, yetenek sistemi, risk kuralları, güvenlik kuralları, ayarlar, işlem geçmişi | ✅ Adım 1 |
+| `packages/skills` | Yetenekler (her biri ayrı klasör) | ✅ örnekler: saat, notlar, web, komut |
+| `apps/server` | Anahtarları tutan proxy (Cloudflare Workers, ücretsiz) | ✅ Adım 1 |
+| `apps/desktop` | Windows/Mac uygulaması (Electron) | ⏳ Adım 2–4, 7 |
+| `apps/mobile` | iPhone/Android uygulaması (Expo) | ⏳ Adım 5–6 |
+
+## Güvenlik ilkeleri
+
+- **API anahtarları hiçbir uygulamada yok.** Yalnızca proxy sunucusunda, Cloudflare'in gizli değişkenlerinde durur.
+- Uygulamalar sunucuya **cihaz jetonuyla** bağlanır. Jeton, eşleştirme koduyla bir kez alınır ve cihazın güvenli deposunda tutulur. Sunucu jetonun kendisini değil, yalnızca SHA-256 özetini saklar.
+- Hiçbir anahtar ya da şifre koda veya git'e yazılmaz. `.env` ve `.dev.vars` git dışındadır. `npm run check:secrets` her CI çalışmasında koda sızmış anahtar arar.
+- **Değişmez kural** (`packages/core/src/safety.ts`): Jarvis şifre kutusuna, kart veya ödeme formuna ve banka sitelerine **asla yazı yazmaz**. Ayar ya da tam yetki bunu değiştiremez.
+- Her araç çağrısı zaman damgasıyla işlem geçmişine yazılır. Kart, IBAN, TC kimlik no ve şifre kayıtta maskelenir.
+
+## Risk seviyeleri
+
+| Seviye | Ne olur |
+|---|---|
+| `guvenli` | Doğrudan çalışır |
+| `onay` | Önce ne yapacağını söyler, sesli ya da tıklamalı onay ister. Tam yetki açıksa sormaz. Ancak komut internetten okunan içerik ya da ekran görüntüsünden sonra geldiyse yine sorar |
+| `yasak` | Hiçbir durumda çalışmaz; yapay zekâya gösterilmez bile |
+
+## Yeni yetenek eklemek
+
+1. `packages/skills/src/<ad>/index.ts` dosyasını oluştur:
+
+   ```ts
+   import { defineSkill } from '@jarvis/core';
+   export default defineSkill({
+     id: 'hava', ad: 'Hava durumu', aciklama: '…',
+     platformlar: ['mobil', 'masaustu'], risk: 'guvenli',
+     araclar: [{ name: 'hava_durumu', description: '…', parameters: { type: 'object', properties: { sehir: { type: 'string' } } },
+       async run(a, ctx) { return { ok: true, result: '…' }; } }],
+   });
+   ```
+
+2. `packages/skills/src/index.ts` içinde, `ALL_SKILLS` listesine bir satır ekle.
+
+## Proxy sunucuyu kurmak (ücretsiz, ~10 dakika)
+
+Gerekenler: ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-up) ve Node.js 20+. Komutlar Windows PowerShell'de de aynı.
+
+1. Bağımlılıkları kur ve Cloudflare'e giriş yap:
+
+   ```bash
+   npm install
+   ```
+   ```bash
+   cd apps/server
+   ```
+   ```bash
+   npx wrangler login
+   ```
+
+2. Cihaz listesi için KV deposu oluştur. Çıktıdaki `id` değerini `wrangler.toml` dosyasındaki `BURAYA_KV_ID` yerine yaz (bu id gizli değildir):
+
+   ```bash
+   npx wrangler kv namespace create DEVICES
+   ```
+
+3. Gizli değerleri gir. Her komut değeri ayrıca sorar; değerler ekranda ve git'te görünmez:
+
+   ```bash
+   npx wrangler secret put PAIRING_CODE
+   ```
+   ```bash
+   npx wrangler secret put ABACUS_KEY
+   ```
+   ```bash
+   npx wrangler secret put GROQ_KEY
+   ```
+   ```bash
+   npx wrangler secret put ELEVENLABS_KEY
+   ```
+
+   - `PAIRING_CODE`: en az 16 karakterlik, kendi uydurduğun rastgele bir kod. Cihaz eşleştirirken bunu gireceksin.
+
+4. Yayına al. Çıktıda `https://jarvis-proxy.<hesabin>.workers.dev` adresi görünür:
+
+   ```bash
+   npx wrangler deploy
+   ```
+
+5. Kontrol et. `{"ok":true,"chat":true,"tts":true,"stt":true}` görmelisin:
+
+   ```bash
+   curl https://jarvis-proxy.<hesabin>.workers.dev/health
+   ```
+
+**Ücretsiz katman:** Günde 100.000 istek; kişisel kullanım için fazlasıyla yeterli. Yapay zekâ ve ElevenLabs ücretleri kendi hesaplarından düşer.
+
+## Geliştirme
+
+```bash
+npm test
+```
+```bash
+npm run ci
+```
+
+- `npm test`: çekirdek ve sunucu testleri.
+- `npm run ci`: anahtar taraması + tip denetimi + testler.
+
+Plan ve adımlar: [docs/PLAN.md](docs/PLAN.md)

@@ -1,0 +1,125 @@
+import type { JsonSchema, Platform, Risk } from './types.js';
+import type { Settings } from './settings.js';
+
+/**
+ * Platformun yeteneklere sunduğu imkânlar. Her uygulama (masaüstü, mobil) kendi Host'unu verir;
+ * yetenek bir imkâna ihtiyaç duyuyor ama platformda yoksa araç "bu cihazda yok" der.
+ */
+export interface Host {
+  platform: Platform;
+  /** Kalıcı küçük veri (notlar vb.). */
+  storage: KeyValueStore;
+  openUrl?(url: string): Promise<void>;
+  runCommand?(command: string, signal: AbortSignal): Promise<{ stdout: string; stderr: string; code: number }>;
+  /** Önündeki pencere/sayfa: banka ve şifre kuralları için. */
+  focusInfo?(): Promise<FocusInfo>;
+}
+
+export interface FocusInfo {
+  app?: string;
+  title?: string;
+  url?: string;
+  /** Yazılacak alan şifre kutusu mu (Windows UIAutomation IsPassword). */
+  fieldIsPassword?: boolean;
+  /** Ekranda OCR ile okunan yazı (varsa). */
+  screenText?: string;
+}
+
+export interface KeyValueStore {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+}
+
+export interface ToolContext {
+  host: Host;
+  settings: Settings;
+  signal: AbortSignal;
+}
+
+export type ToolResult = { ok: true; result: unknown } | { ok: false; error: string };
+
+export interface ToolDef<A = Record<string, unknown>> {
+  /** Yapay zekânın gördüğü ad: küçük harf, alt çizgi. */
+  name: string;
+  description: string;
+  parameters: JsonSchema;
+  /** Yeteneğin riskinden farklıysa (ör. notlar okuma güvenli, silme onaylı). */
+  risk?: Risk;
+  /** Onay sorusunda kullanıcıya okunacak cümle: "Masaüstündeki rapor.docx silinsin mi?" */
+  describe?(args: A): string;
+  /** Sonucu dış içerik mi (web sayfası, e-posta, ekran yazısı)? Öyleyse bu turdaki sonraki riskli işler her durumda sorulur. */
+  taints?: boolean;
+  run(args: A, ctx: ToolContext): Promise<ToolResult>;
+}
+
+export interface Skill {
+  /** Klasör adı ile aynı: küçük harf ve tire. */
+  id: string;
+  ad: string;
+  aciklama: string;
+  platformlar: readonly Platform[];
+  /** Varsayılan risk; araç kendi riskini verebilir. */
+  risk: Risk;
+  /** Ayarlarda kapatılabilir mi ve varsayılan açık mı. */
+  varsayilanAcik?: boolean;
+  araclar: ToolDef<any>[];
+}
+
+const ID_RE = /^[a-z0-9-]{1,40}$/;
+const TOOL_RE = /^[a-z][a-z0-9_]{1,63}$/;
+
+/** Yeteneği doğrular; hatalı tanımlar uygulama açılırken yakalanır. */
+export function defineSkill(s: Skill): Skill {
+  if (!ID_RE.test(s.id)) throw new Error(`Geçersiz yetenek kimliği: "${s.id}"`);
+  if (!s.platformlar.length) throw new Error(`${s.id}: en az bir platform gerekli`);
+  for (const t of s.araclar) {
+    if (!TOOL_RE.test(t.name)) throw new Error(`${s.id}: geçersiz araç adı "${t.name}"`);
+    if (t.parameters.type !== 'object') throw new Error(`${s.id}.${t.name}: parametre şeması "object" olmalı`);
+  }
+  return s;
+}
+
+export interface ResolvedTool {
+  skill: Skill;
+  tool: ToolDef<any>;
+  risk: Risk;
+}
+
+export class SkillRegistry {
+  private readonly byTool = new Map<string, ResolvedTool>();
+
+  constructor(readonly skills: readonly Skill[]) {
+    const ids = new Set<string>();
+    for (const s of skills) {
+      if (ids.has(s.id)) throw new Error(`Aynı yetenek iki kez kayıtlı: ${s.id}`);
+      ids.add(s.id);
+      for (const t of s.araclar) {
+        if (this.byTool.has(t.name)) throw new Error(`Araç adı çakışıyor: ${t.name}`);
+        this.byTool.set(t.name, { skill: s, tool: t, risk: t.risk ?? s.risk });
+      }
+    }
+  }
+
+  isEnabled(skill: Skill, settings: Settings): boolean {
+    return settings.skills[skill.id] ?? skill.varsayilanAcik ?? true;
+  }
+
+  /** Bu platformda çalışan ve ayarlarda açık olan yetenekler. Yasak araçlar yapay zekâya hiç gösterilmez. */
+  active(platform: Platform, settings: Settings): ResolvedTool[] {
+    return [...this.byTool.values()].filter(
+      (r) => r.skill.platformlar.includes(platform) && this.isEnabled(r.skill, settings) && r.risk !== 'yasak',
+    );
+  }
+
+  /** OpenAI uyumlu araç listesi. */
+  toolSchemas(platform: Platform, settings: Settings) {
+    return this.active(platform, settings).map(({ tool }) => ({
+      type: 'function' as const,
+      function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+    }));
+  }
+
+  find(name: string): ResolvedTool | undefined {
+    return this.byTool.get(name);
+  }
+}

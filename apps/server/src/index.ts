@@ -1,0 +1,199 @@
+import type { Env } from './env.js';
+import { randomToken, safeEqual, sha256Hex } from './crypto.js';
+import { allow } from './limits.js';
+
+/*
+ * JARVIS proxy sunucusu
+ * - API anahtarları yalnızca burada (Cloudflare gizli değişkenleri) durur; uygulamalar görmez.
+ * - Uygulamalar önce eşleştirme koduyla cihaz jetonu alır; sonraki her istek bu jetonla yapılır.
+ * - Konuşma içerikleri kaydedilmez/loglanmaz.
+ */
+
+const MAX_JSON = 1_000_000;      // 1 MB (ekran görüntüsü içeren görsel istekler için)
+const MAX_AUDIO = 10_000_000;    // 10 MB
+const MAX_TTS_CHARS = 2500;
+const MAX_DEVICES = 20;
+
+const json = (status: number, body: unknown, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra } });
+const fail = (status: number, error: string) => json(status, { error });
+
+interface Device { name: string; created: string }
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const cors = corsHeaders(req, env);
+    if (req.method === 'OPTIONS') return new Response(null, { status: cors ? 204 : 403, headers: cors ?? {} });
+    let res: Response;
+    try {
+      res = await route(req, env);
+    } catch (err) {
+      console.error('beklenmeyen hata:', (err as Error)?.message); // içerik değil, yalnızca hata mesajı
+      res = fail(500, 'Sunucuda beklenmeyen bir hata oldu.');
+    }
+    if (cors) for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+    return res;
+  },
+};
+
+async function route(req: Request, env: Env): Promise<Response> {
+  const url = new URL(req.url);
+  const p = url.pathname;
+  if (p === '/health' && req.method === 'GET') {
+    return json(200, { ok: true, chat: Boolean(env.ABACUS_KEY || env.GROQ_KEY), tts: Boolean(env.ELEVENLABS_KEY), stt: Boolean(env.GROQ_KEY || env.ELEVENLABS_KEY) });
+  }
+  if (p === '/v1/devices' && req.method === 'POST') return pairDevice(req, env);
+
+  const dev = await authenticate(req, env);
+  if (!dev) return fail(401, 'Cihaz jetonu geçersiz. Uygulamayı sunucuyla yeniden eşleştirin.');
+  if (!allow('dev:' + dev.hash, 90)) return fail(429, 'Çok fazla istek; bir dakika sonra tekrar deneyin.');
+
+  if (p === '/v1/devices/self' && req.method === 'DELETE') { await env.DEVICES.delete('dev:' + dev.hash); return json(200, { ok: true }); }
+  if (p === '/v1/chat' && req.method === 'POST') return chat(req, env);
+  if (p === '/v1/tts' && req.method === 'POST') return tts(req, env);
+  if (p === '/v1/stt' && req.method === 'POST') return stt(req, env);
+  return fail(404, 'Bulunamadı.');
+}
+
+function corsHeaders(req: Request, env: Env): Record<string, string> | null {
+  const origin = req.headers.get('Origin');
+  if (!origin) return {}; // yerel uygulamalar (mobil, masaüstü ana süreç) Origin göndermez
+  const list = (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!list.includes(origin)) return null;
+  return { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, DELETE', Vary: 'Origin' };
+}
+
+// ---------- Eşleştirme ----------
+async function pairDevice(req: Request, env: Env): Promise<Response> {
+  const ip = req.headers.get('CF-Connecting-IP') || 'yerel';
+  if (!allow('pair:' + ip, 5)) return fail(429, 'Çok fazla eşleştirme denemesi; bir dakika bekleyin.');
+  if (!env.PAIRING_CODE || env.PAIRING_CODE.length < 16) return fail(503, 'Sunucuda eşleştirme kodu ayarlı değil (en az 16 karakter).');
+  const body = await readJson(req, 4096);
+  if (!body) return fail(400, 'Geçersiz istek.');
+  const code = typeof body.code === 'string' ? body.code : '';
+  if (!(await safeEqual(code, env.PAIRING_CODE))) return fail(403, 'Eşleştirme kodu yanlış.');
+  const name = (typeof body.name === 'string' ? body.name : 'cihaz').replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40) || 'cihaz';
+  const existing = await env.DEVICES.list({ prefix: 'dev:' });
+  if (existing.keys.length >= MAX_DEVICES) return fail(409, `En fazla ${MAX_DEVICES} cihaz eşleştirilebilir.`);
+  const token = randomToken();
+  const dev: Device = { name, created: new Date().toISOString() };
+  await env.DEVICES.put('dev:' + (await sha256Hex(token)), JSON.stringify(dev));
+  return json(201, { token, name });
+}
+
+async function authenticate(req: Request, env: Env): Promise<{ hash: string; device: Device } | null> {
+  const h = req.headers.get('Authorization') || '';
+  const m = /^Bearer ([A-Za-z0-9_-]{20,100})$/.exec(h);
+  if (!m || !m[1]) return null;
+  const hash = await sha256Hex(m[1]);
+  const v = await env.DEVICES.get('dev:' + hash);
+  if (!v) return null;
+  try { return { hash, device: JSON.parse(v) as Device }; } catch { return null; }
+}
+
+async function readJson(req: Request, max: number): Promise<Record<string, unknown> | null> {
+  const len = Number(req.headers.get('Content-Length') || 0);
+  if (len > max) return null;
+  const text = await req.text();
+  if (text.length > max) return null;
+  try { const v = JSON.parse(text); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; }
+}
+
+// ---------- Sohbet ----------
+const ROLES = new Set(['system', 'user', 'assistant', 'tool']);
+
+async function chat(req: Request, env: Env): Promise<Response> {
+  const body = await readJson(req, MAX_JSON);
+  if (!body) return fail(413, 'İstek çok büyük ya da geçersiz.');
+  const messages = body.messages;
+  if (!Array.isArray(messages) || !messages.length || messages.length > 80) return fail(400, 'messages listesi geçersiz.');
+  if (!messages.every((m) => m && typeof m === 'object' && ROLES.has((m as { role?: string }).role ?? ''))) return fail(400, 'Mesaj rolü geçersiz.');
+  const tools = Array.isArray(body.tools) && body.tools.length <= 64 ? body.tools : undefined;
+  const vision = body.purpose === 'gorsel';
+
+  const attempts: { name: string; url: string; key?: string; model: string }[] = [
+    { name: 'abacus', url: (env.ABACUS_URL || 'https://routellm.abacus.ai/v1') + '/chat/completions', key: env.ABACUS_KEY, model: (vision ? env.VISION_MODEL : env.CHAT_MODEL) || 'gpt-4.1' },
+  ];
+  if (!vision) attempts.push({ name: 'groq', url: (env.GROQ_URL || 'https://api.groq.com/openai/v1') + '/chat/completions', key: env.GROQ_KEY, model: env.GROQ_MODEL || 'llama-3.3-70b-versatile' });
+
+  let last = 'Sunucuda yapay zekâ anahtarı ayarlı değil.';
+  let lastStatus = 503;
+  for (const a of attempts) {
+    if (!a.key) continue;
+    const up = await fetch(a.url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${a.key}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify({ model: a.model, messages, tools, stream: true, temperature: 0.6 }),
+    }).catch(() => null);
+    if (up && up.ok && up.body) {
+      return new Response(up.body, { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Jarvis-Provider': a.name } });
+    }
+    lastStatus = up ? up.status : 502;
+    last = up ? `${a.name} hata verdi (${up.status}).` : `${a.name} sunucusuna ulaşılamadı.`;
+    // Kredi/sınır/sunucu hatasında sıradaki sağlayıcıya geç; isteğin kendisi hatalıysa (400) geçmenin anlamı yok.
+    if (up && up.status === 400) break;
+  }
+  return fail(lastStatus === 401 || lastStatus === 403 ? 502 : lastStatus === 429 || lastStatus === 402 ? 429 : 502, last);
+}
+
+// ---------- Ses: metinden sese ----------
+async function tts(req: Request, env: Env): Promise<Response> {
+  if (!env.ELEVENLABS_KEY) return fail(503, 'Sunucuda ElevenLabs anahtarı ayarlı değil.');
+  const body = await readJson(req, 16_000);
+  if (!body) return fail(400, 'Geçersiz istek.');
+  const text = typeof body.text === 'string' ? body.text.trim() : '';
+  if (!text) return fail(400, 'Metin boş.');
+  if (text.length > MAX_TTS_CHARS) return fail(413, `Metin en fazla ${MAX_TTS_CHARS} karakter olabilir.`);
+  const voice = typeof body.voiceId === 'string' && /^[A-Za-z0-9]{10,40}$/.test(body.voiceId) ? body.voiceId : 'tILIOdKERNNbBHVEXk7I';
+  const base = env.ELEVENLABS_URL || 'https://api.elevenlabs.io';
+  const up = await fetch(`${base}/v1/text-to-speech/${voice}/stream?output_format=mp3_44100_128`, {
+    method: 'POST',
+    headers: { 'xi-api-key': env.ELEVENLABS_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+    body: JSON.stringify({ text, model_id: env.TTS_MODEL || 'eleven_flash_v2_5' }),
+  }).catch(() => null);
+  if (!up) return fail(502, 'ElevenLabs sunucusuna ulaşılamadı.');
+  if (!up.ok || !up.body) {
+    const t = await up.text().catch(() => '');
+    if (/quota|credits|limit/i.test(t) || up.status === 429) return fail(429, 'ElevenLabs kotası doldu.');
+    return fail(502, `ElevenLabs hata verdi (${up.status}).`);
+  }
+  return new Response(up.body, { status: 200, headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' } });
+}
+
+// ---------- Ses: konuşmadan metne ----------
+async function stt(req: Request, env: Env): Promise<Response> {
+  const type = (req.headers.get('Content-Type') || '').split(';')[0]?.trim() || '';
+  if (!/^audio\/(webm|ogg|wav|x-wav|mpeg|mp4|m4a|x-m4a|aac|3gpp)$/.test(type)) return fail(415, 'Ses biçimi desteklenmiyor.');
+  if (Number(req.headers.get('Content-Length') || 0) > MAX_AUDIO) return fail(413, 'Ses kaydı çok büyük.');
+  const audio = await req.arrayBuffer();
+  if (!audio.byteLength) return fail(400, 'Ses kaydı boş.');
+  if (audio.byteLength > MAX_AUDIO) return fail(413, 'Ses kaydı çok büyük.');
+  const ext = type.split('/')[1]?.replace('x-', '').replace('mpeg', 'mp3') || 'webm';
+  const file = new File([audio], `ses.${ext}`, { type });
+
+  if (env.GROQ_KEY) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('model', env.STT_MODEL || 'whisper-large-v3-turbo');
+    fd.append('language', 'tr');
+    fd.append('response_format', 'json');
+    const up = await fetch((env.GROQ_URL || 'https://api.groq.com/openai/v1') + '/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${env.GROQ_KEY}` }, body: fd }).catch(() => null);
+    if (up && up.ok) {
+      const j = (await up.json().catch(() => ({}))) as { text?: string };
+      return json(200, { text: String(j.text ?? '').trim(), provider: 'groq' });
+    }
+  }
+  if (env.ELEVENLABS_KEY) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('model_id', 'scribe_v1');
+    fd.append('language_code', 'tur');
+    const up = await fetch((env.ELEVENLABS_URL || 'https://api.elevenlabs.io') + '/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': env.ELEVENLABS_KEY }, body: fd }).catch(() => null);
+    if (up && up.ok) {
+      const j = (await up.json().catch(() => ({}))) as { text?: string };
+      return json(200, { text: String(j.text ?? '').trim(), provider: 'elevenlabs' });
+    }
+    if (up && up.status === 429) return fail(429, 'Konuşma tanıma sınırı doldu.');
+  }
+  return fail(env.GROQ_KEY || env.ELEVENLABS_KEY ? 502 : 503, env.GROQ_KEY || env.ELEVENLABS_KEY ? 'Konuşma tanınamadı (sağlayıcı hata verdi).' : 'Sunucuda konuşma tanıma anahtarı ayarlı değil.');
+}

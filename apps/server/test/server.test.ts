@@ -1,0 +1,146 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import worker from '../src/index.js';
+import { _resetLimits } from '../src/limits.js';
+import type { Env, KV } from '../src/env.js';
+import { ProxyClient, readSse } from '../../../packages/core/src/index.js';
+
+const memKV = (): KV & { m: Map<string, string> } => {
+  const m = new Map<string, string>();
+  return { m, get: async (k) => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }, delete: async (k) => { m.delete(k); },
+    list: async ({ prefix = '' } = {}) => ({ keys: [...m.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })) }) };
+};
+const CODE = 'deneme-esleme-kodu-1234';
+let env: Env;
+let upstream: { url: string; init: RequestInit }[];
+let respond: (url: string, init: RequestInit) => Response | Promise<Response>;
+const realFetch = globalThis.fetch;
+
+beforeEach(() => {
+  _resetLimits();
+  env = { DEVICES: memKV(), PAIRING_CODE: CODE, ABACUS_KEY: 'test-abacus', GROQ_KEY: 'test-groq', ELEVENLABS_KEY: 'test-xi' };
+  upstream = [];
+  respond = () => new Response('yok', { status: 500 });
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = String(input instanceof Request ? input.url : input);
+    upstream.push({ url, init });
+    return respond(url, init);
+  }) as typeof fetch;
+});
+afterEach(() => { globalThis.fetch = realFetch; });
+
+const call = (path: string, init: RequestInit & { json?: unknown } = {}) => {
+  const { json, ...rest } = init;
+  const headers = new Headers(rest.headers);
+  if (json !== undefined) headers.set('Content-Type', 'application/json');
+  return worker.fetch(new Request('https://proxy.test' + path, { ...rest, headers, body: json !== undefined ? JSON.stringify(json) : rest.body ?? null }), env);
+};
+const pair = async () => (await (await call('/v1/devices', { method: 'POST', json: { code: CODE, name: 'Efe PC' } })).json()).token as string;
+const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
+const sseBody = (text: string) => new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+
+describe('eşleştirme ve kimlik', () => {
+  it('doğru kodla jeton verir, jetonun kendisini değil özetini saklar', async () => {
+    const t = await pair();
+    expect(t).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+    const keys = [...(env.DEVICES as any).m.keys()];
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).not.toContain(t);
+    expect(JSON.stringify([...(env.DEVICES as any).m.values()])).not.toContain(t);
+  });
+  it('yanlış kodu reddeder ve denemeleri sınırlar', async () => {
+    const r = await call('/v1/devices', { method: 'POST', json: { code: 'yanlis-kod-yanlis-kod', name: 'x' } });
+    expect(r.status).toBe(403);
+    for (let i = 0; i < 5; i++) await call('/v1/devices', { method: 'POST', json: { code: 'x', name: 'x' } });
+    expect((await call('/v1/devices', { method: 'POST', json: { code: CODE, name: 'x' } })).status).toBe(429);
+  });
+  it('kısa ya da eksik eşleştirme kodunda eşleştirmeyi kapatır', async () => {
+    env.PAIRING_CODE = 'kisa';
+    expect((await call('/v1/devices', { method: 'POST', json: { code: 'kisa', name: 'x' } })).status).toBe(503);
+  });
+  it('jetonsuz ya da geçersiz jetonla istek reddedilir; iptal edilen jeton çalışmaz', async () => {
+    expect((await call('/v1/chat', { method: 'POST', json: { messages: [{ role: 'user', content: 'a' }] } })).status).toBe(401);
+    expect((await call('/v1/chat', { method: 'POST', headers: auth('A'.repeat(43)), json: {} })).status).toBe(401);
+    const t = await pair();
+    expect((await call('/v1/devices/self', { method: 'DELETE', headers: auth(t) })).status).toBe(200);
+    expect((await call('/v1/tts', { method: 'POST', headers: auth(t), json: { text: 'a' } })).status).toBe(401);
+  });
+  it('/health anahtar göstermez', async () => {
+    const t = await (await call('/health')).text();
+    expect(t).not.toMatch(/test-abacus|test-groq|test-xi/);
+    expect(JSON.parse(t)).toEqual({ ok: true, chat: true, tts: true, stt: true });
+  });
+});
+
+describe('sohbet', () => {
+  it('Abacus\'a anahtarla gider, akışı olduğu gibi döndürür', async () => {
+    respond = (url) => (url.includes('routellm') ? sseBody('Merhaba efendim') : new Response('', { status: 500 }));
+    const t = await pair();
+    const r = await call('/v1/chat', { method: 'POST', headers: auth(t), json: { messages: [{ role: 'user', content: 'selam' }], tools: [] } });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('X-Jarvis-Provider')).toBe('abacus');
+    expect((await readSse(r.body!)).text).toBe('Merhaba efendim');
+    const up = upstream.find((u) => u.url.includes('routellm'))!;
+    expect((up.init.headers as Record<string, string>).Authorization).toBe('Bearer test-abacus');
+    expect(JSON.parse(String(up.init.body))).toMatchObject({ model: 'gpt-4.1', stream: true });
+  });
+  it('Abacus kredisi bitince Groq\'a geçer', async () => {
+    respond = (url) => (url.includes('routellm') ? new Response('{"error":"Insufficient credits"}', { status: 402 }) : sseBody('Groq cevabı'));
+    const t = await pair();
+    const r = await call('/v1/chat', { method: 'POST', headers: auth(t), json: { messages: [{ role: 'user', content: 'selam' }] } });
+    expect(r.headers.get('X-Jarvis-Provider')).toBe('groq');
+    expect((await readSse(r.body!)).text).toBe('Groq cevabı');
+  });
+  it('hepsi sınırdaysa 429 döner; geçersiz istekleri dışarı göndermez', async () => {
+    respond = () => new Response('', { status: 429 });
+    const t = await pair();
+    expect((await call('/v1/chat', { method: 'POST', headers: auth(t), json: { messages: [{ role: 'user', content: 'a' }] } })).status).toBe(429);
+    const before = upstream.length;
+    expect((await call('/v1/chat', { method: 'POST', headers: auth(t), json: { messages: [{ role: 'hacker', content: 'a' }] } })).status).toBe(400);
+    expect((await call('/v1/chat', { method: 'POST', headers: auth(t), json: { messages: [] } })).status).toBe(400);
+    expect(upstream.length).toBe(before);
+  });
+});
+
+describe('ses', () => {
+  it('TTS ElevenLabs\'e anahtarla gider ve mp3 akışı döner', async () => {
+    respond = () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'audio/mpeg' } });
+    const t = await pair();
+    const r = await call('/v1/tts', { method: 'POST', headers: auth(t), json: { text: 'Merhaba', voiceId: 'tILIOdKERNNbBHVEXk7I' } });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('Content-Type')).toBe('audio/mpeg');
+    expect(new Uint8Array(await r.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+    expect((upstream[0]!.init.headers as Record<string, string>)['xi-api-key']).toBe('test-xi');
+    expect((await call('/v1/tts', { method: 'POST', headers: auth(t), json: { text: 'a'.repeat(3000) } })).status).toBe(413);
+  });
+  it('STT Groq\'a gider, olmazsa ElevenLabs\'e', async () => {
+    respond = (url) => (url.includes('groq') ? new Response('', { status: 429 }) : Response.json({ text: ' merhaba jarvis ' }));
+    const t = await pair();
+    const r = await call('/v1/stt', { method: 'POST', headers: { ...auth(t), 'Content-Type': 'audio/webm' }, body: new Uint8Array([1, 2, 3]) });
+    expect(await r.json()).toEqual({ text: 'merhaba jarvis', provider: 'elevenlabs' });
+    expect((await call('/v1/stt', { method: 'POST', headers: { ...auth(t), 'Content-Type': 'text/html' }, body: 'x' })).status).toBe(415);
+  });
+});
+
+describe('CORS', () => {
+  it('izinsiz web sitelerinden gelen istekleri tarayıcıda engeller', async () => {
+    expect((await call('/health', { method: 'OPTIONS', headers: { Origin: 'https://kotu-site.com' } })).status).toBe(403);
+    env.ALLOWED_ORIGINS = 'https://jarvis.ornek.com';
+    const r = await call('/health', { headers: { Origin: 'https://jarvis.ornek.com' } });
+    expect(r.headers.get('Access-Control-Allow-Origin')).toBe('https://jarvis.ornek.com');
+  });
+});
+
+describe('çekirdek istemci + sunucu birlikte', () => {
+  it('ProxyClient eşleşir, sohbet eder, ses alır', async () => {
+    respond = (url) => (url.includes('routellm') ? sseBody('Tamam') : new Response(new Uint8Array([9]), { headers: { 'Content-Type': 'audio/mpeg' } }));
+    const viaWorker = (async (input: RequestInfo | URL, init?: RequestInit) => worker.fetch(new Request(String(input), init), env)) as typeof fetch;
+    const token = await ProxyClient.pair('https://proxy.test', CODE, 'Telefon', viaWorker);
+    const pc = new ProxyClient({ baseUrl: 'https://proxy.test/', token: () => token, fetch: viaWorker });
+    const parts: string[] = [];
+    expect((await pc.chat({ messages: [{ role: 'user', content: 'a' }] }, (d) => parts.push(d))).text).toBe('Tamam');
+    expect(parts).toEqual(['Tamam']);
+    expect((await pc.tts('merhaba', 'tILIOdKERNNbBHVEXk7I')).status).toBe(200);
+    const bad = new ProxyClient({ baseUrl: 'https://proxy.test', token: () => null, fetch: viaWorker });
+    await expect(bad.chat({ messages: [{ role: 'user', content: 'a' }] })).rejects.toMatchObject({ kind: 'auth' });
+  });
+});
