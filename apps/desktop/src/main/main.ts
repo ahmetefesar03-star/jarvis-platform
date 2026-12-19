@@ -6,6 +6,7 @@ import { hostSupports, ProxyClient, ProxyError, type ConfirmRequest } from '@jar
 import { Store, FileActionLog } from './store.js';
 import { Assistant } from './assistant.js';
 import { disposePc, warmPc } from './pc.js';
+import { RemoteLink } from './remote.js';
 
 const ORIGIN = 'app://jarvis';
 const RENDERER_DIR = join(__dirname, 'renderer');
@@ -23,6 +24,7 @@ const store = new Store();
 const log = new FileActionLog();
 const assistant = new Assistant(store, log);
 const pendingConfirms = new Map<string, (ok: boolean) => void>();
+const remote = new RemoteLink(store, assistant, log, { send: (c, p) => send(c, p) }, () => stopEverything('telefon'));
 
 function send(channel: string, payload?: unknown) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -86,9 +88,14 @@ function registerIpc() {
     const token = await ProxyClient.pair(url, code, `Masaüstü (${process.platform === 'win32' ? 'Windows' : process.platform})`);
     store.proxyUrl = url;
     store.setToken(token);
+    remote.restart();
     return { ok: true };
   });
-  handle('eslesmeyi-kaldir', () => { store.setToken(null); return { ok: true }; });
+  handle('eslesmeyi-kaldir', () => { store.setToken(null); remote.restart(); return { ok: true }; });
+  handle('telefon-durum', () => remote.status());
+  handle('telefon-ekle', () => remote.startPairing());
+  handle('telefon-onay', (a: { ok?: boolean }) => { remote.answerPair(a?.ok === true); return { ok: true }; });
+  handle('telefon-kaldir', (a: { id?: string }) => { remote.remove(String(a?.id ?? '')); return { ok: true }; });
   handle('ayar-kaydet', (s: unknown) => ({ settings: store.saveSettings(s) }));
   handle('sor', async (a: { text?: string }) => {
     const text = String(a?.text ?? '').trim().slice(0, 4000);
@@ -146,10 +153,11 @@ app.whenReady().then(() => {
   serveRenderer();
   registerIpc();
   createWindow();
+  remote.restart();
   warmPc(); // Windows betikleri önceden derlensin: ilk komut beklemesin
   if (!globalShortcut.register(STOP_SHORTCUT, () => stopEverything('kısayol'))) console.error('Acil durdurma kısayolu kaydedilemedi:', STOP_SHORTCUT);
   if (app.isPackaged) import('electron-updater').then(({ autoUpdater }) => autoUpdater.checkForUpdatesAndNotify()).catch(() => {});
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); disposePc(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); disposePc(); remote.stop(); });
 app.on('window-all-closed', () => app.quit());

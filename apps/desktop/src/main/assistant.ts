@@ -29,12 +29,27 @@ export class Assistant {
     return new ProxyClient({ baseUrl: url, token: () => this.store.token });
   }
 
-  async ask(userText: string, ev: TurnEvents): Promise<string> {
-    const signal = this.stop.begin();
+  /** Şu an bir tur çalışıyor mu (telefondan gelen komut beklemeli mi). */
+  busy = false;
+
+  async ask(userText: string, ev: TurnEvents, opts: { remote?: { from: string; signal: AbortSignal } } = {}): Promise<string> {
+    const remote = opts.remote;
+    if (remote && this.busy) throw new Error('Bilgisayar şu an başka bir işle meşgul.');
+    const stopSignal = this.stop.begin();
+    const signal = remote ? AbortSignal.any([stopSignal, remote.signal]) : stopSignal;
+    this.busy = true;
+    try {
+      return await this.turn(userText, ev, signal, remote);
+    } finally { this.busy = false; }
+  }
+
+  private async turn(userText: string, ev: TurnEvents, signal: AbortSignal, remote?: { from: string }): Promise<string> {
     const res = await runTurn({
       userText,
-      system: SYSTEM,
-      history: this.history,
+      system: remote ? `${SYSTEM}\n- Bu istek kullanıcının telefonundan (${remote.from}) uzaktan geldi; kullanıcı bilgisayarın başında olmayabilir. Cevabı kısa tut.` : SYSTEM,
+      // Telefondan gelen komut bilgisayardaki sohbet geçmişine karışmaz; ve tam yetki açık olsa bile onay gerektiren işler sorulur.
+      history: remote ? [] : this.history,
+      tainted: Boolean(remote),
       registry: this.registry,
       host: this.host,
       settings: this.store.settings,
@@ -44,6 +59,7 @@ export class Assistant {
       signal,
       onText: ev.text,
     });
+    if (remote) return res.text;
     // Kısa geçmiş: son ~10 tur (araç ayrıntıları dahil). Yarım araç zinciriyle başlamasın.
     let h = res.messages.slice(-40);
     while (h.length && h[0]!.role !== 'user') h = h.slice(1);

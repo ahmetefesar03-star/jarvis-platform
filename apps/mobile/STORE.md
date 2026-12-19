@@ -26,6 +26,8 @@ JARVIS, `[ad soyad]` tarafından geliştirilen kişisel bir sesli asistandır.
 - **Yazılı istekler ve cevaplar:** Söylediğiniz ya da yazdığınız metin cevap üretilmesi için yapay zekâ hizmetine (Abacus.AI, yedek olarak Groq) gönderilir. Cevap metni seslendirilmek için ElevenLabs'e gönderilir.
 - **Telefonda kalanlar:** Ayarlarınız, notlarınız, son konuşma bağlamı ve işlem geçmişiniz yalnızca telefonunuzda saklanır. Cihaz jetonu işletim sisteminin güvenli deposunda (iOS Keychain / Android Keystore) durur.
 
+**Bilgisayar bağlantısı (isteğe bağlı):** Telefonu kendi bilgisayarınıza bağlarsanız, "bilgisayarda …" istekleri uçtan uca şifreli olarak bilgisayarınıza iletilir. Sunucu bu mesajların içeriğini göremez; yalnızca iki cihazınız arasında taşır ve saklamaz.
+
 **Toplamadıklarımız:** Konum, rehber, fotoğraflar, reklam kimliği, analiz/izleme verisi. Hesap açmanız gerekmez.
 
 **Üçüncü taraflar:** Abacus.AI, Groq ve ElevenLabs, yalnızca isteğinizi işlemek için veriyi alır; kendi gizlilik politikaları geçerlidir. Verileriniz satılmaz ve reklam için kullanılmaz.
@@ -53,6 +55,7 @@ JARVIS, `[ad soyad]` tarafından geliştirilen kişisel bir sesli asistandır.
 > • İki alkışla ya da tek dokunuşla uyanma
 > • Sesli not alma, okuma, silme
 > • Saat, tarih ve web araması
+> • Kendi bilgisayarınıza uçtan uca şifreli komut: "bilgisayarda Spotify'ı aç"
 > • Önemli işlerden önce ne yapacağını söyler ve sesli ya da dokunarak onay ister
 > • Tek dokunuşla acil durdurma
 > • Her işlem zaman damgasıyla geçmişte
@@ -74,7 +77,7 @@ JARVIS, `[ad soyad]` tarafından geliştirilen kişisel bir sesli asistandır.
 > • Natural Turkish conversation and quick answers
 > • Wake with a double clap or a single tap
 > • Take, read and delete voice notes
-> • Time, date and web search
+> • End-to-end encrypted commands to your own computer: "open Spotify on my PC"
 > • Says what it will do and asks for voice or tap confirmation before important actions
 > • One-tap emergency stop
 > • Every action is logged with a timestamp

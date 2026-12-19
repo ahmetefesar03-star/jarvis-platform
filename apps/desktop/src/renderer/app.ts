@@ -22,7 +22,17 @@ interface JarvisApi {
   onOnay(cb: (p: { id: string; title: string; detail?: string }) => void): () => void;
   onOnayKapat(cb: (p: { id: string }) => void): () => void;
   onDurduruldu(cb: (p: { source: string }) => void): () => void;
+  telefonDurum(): Promise<TelefonDurum>;
+  telefonEkle(): Promise<Res<{ ok?: boolean }>>;
+  telefonOnay(ok: boolean): Promise<unknown>;
+  telefonKaldir(id: string): Promise<unknown>;
+  onTelefonDurum(cb: (p: TelefonDurum) => void): () => void;
+  onTelefonKod(cb: (p: { code: string; exp: number }) => void): () => void;
+  onTelefonIstek(cb: (p: { name: string; sas: string }) => void): () => void;
+  onTelefonHata(cb: (p: { msg: string }) => void): () => void;
+  onUzak(cb: (p: { tur: 'komut' | 'sonuc' | 'hata'; kimden: string; metin: string }) => void): () => void;
 }
+interface TelefonDurum { bagli: boolean; esli: boolean; telefonlar: { id: string; name: string; created: string }[] }
 const api = (window as unknown as { jarvis: JarvisApi }).jarvis;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -260,7 +270,7 @@ function renderSettings() {
   }
 }
 
-function openSettings() { renderSettings(); $('settings').hidden = false; }
+function openSettings() { renderSettings(); void api.telefonDurum().then(renderPhones); $('settings').hidden = false; }
 $('btn-settings').addEventListener('click', openSettings);
 $('settings-close').addEventListener('click', () => { $('settings').hidden = true; });
 $('sens').addEventListener('input', () => { $('sens-val').textContent = $<HTMLInputElement>('sens').value; });
@@ -298,6 +308,60 @@ $('settings-save').addEventListener('click', async () => {
   await refresh();
   $('settings').hidden = true;
   notice('Ayarlar kaydedildi.', 2000);
+});
+
+/* ---------- Telefon bağlantısı ---------- */
+
+let codeTimer = 0;
+function renderPhones(d: TelefonDurum) {
+  $('phone-status').textContent = !d.esli ? 'Önce yukarıdan sunucuyla eşleştirin.' : d.bagli ? 'Röleye bağlı: telefon komutları alınabilir.' : 'Röleye bağlanılıyor…';
+  const list = $('phone-list');
+  list.replaceChildren();
+  for (const p of d.telefonlar) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = `${p.name} · ${new Date(p.created).toLocaleDateString('tr-TR')}`;
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.textContent = 'Kaldır';
+    rm.addEventListener('click', () => { if (window.confirm(`${p.name} bağlantısı kaldırılsın mı? Bu telefon artık komut gönderemez.`)) void api.telefonKaldir(p.id); });
+    li.append(name, rm);
+    list.append(li);
+  }
+  $<HTMLButtonElement>('phone-add').disabled = !d.bagli;
+}
+api.onTelefonDurum(renderPhones);
+$('phone-add').addEventListener('click', async () => {
+  const r = await api.telefonEkle();
+  if (r.error) notice(r.error);
+});
+api.onTelefonKod(({ code, exp }) => {
+  $('phone-code').textContent = code;
+  $('phone-pair').hidden = false;
+  $('phone-sas').hidden = true;
+  clearTimeout(codeTimer);
+  codeTimer = window.setTimeout(() => { $('phone-pair').hidden = true; }, Math.max(1000, exp - Date.now()));
+});
+api.onTelefonIstek(({ name, sas }) => {
+  clearTimeout(codeTimer);
+  $('phone-pair').hidden = true;
+  $('phone-sas-name').textContent = name;
+  $('phone-sas-code').textContent = sas;
+  $('phone-sas').hidden = false;
+  if ($('settings').hidden) openSettings();
+});
+api.onTelefonHata(({ msg }) => notice(msg));
+const answerPhone = async (ok: boolean) => {
+  $('phone-sas').hidden = true;
+  await api.telefonOnay(ok);
+  notice(ok ? 'Telefon bağlandı. Telefonda da onaylayın.' : 'Telefon bağlanmadı.', 4000);
+};
+$('phone-sas-yes').addEventListener('click', () => void answerPhone(true));
+$('phone-sas-no').addEventListener('click', () => void answerPhone(false));
+api.onUzak((p) => {
+  if (p.tur === 'komut') { $('you').textContent = `📱 ${p.kimden}: ${p.metin}`; $('bot').textContent = ''; notice('Telefondan komut geldi.', 3000); }
+  else if (p.tur === 'sonuc') $('bot').textContent = p.metin;
+  else notice(`Telefon komutu: ${p.metin}`);
 });
 
 /* ---------- Geçmiş ---------- */

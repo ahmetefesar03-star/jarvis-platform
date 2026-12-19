@@ -8,6 +8,8 @@ export interface KV {
 
 export interface Env {
   DEVICES: KV;
+  /** Telefon ↔ bilgisayar rölesi (Durable Object). Yoksa /v1/relay 503 döner. */
+  RELAY?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
   // Gizli değerler (wrangler secret put)
   PAIRING_CODE?: string;
   ABACUS_KEY?: string;

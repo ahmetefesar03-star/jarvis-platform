@@ -9,9 +9,9 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 |---|---|---|
 | `packages/core` | Konuşma turu, yapay zekâ istemcisi, yetenek sistemi, risk kuralları, güvenlik kuralları, ayarlar, işlem geçmişi | ✅ Adım 1 |
 | `packages/skills` | Yetenekler (her biri ayrı klasör) | ✅ örnekler: saat, notlar, web, komut |
-| `apps/server` | Anahtarları tutan proxy (Cloudflare Workers, ücretsiz) | ✅ Adım 1 |
+| `apps/server` | Anahtarları tutan proxy + telefon↔bilgisayar rölesi (Cloudflare Workers, ücretsiz) | ✅ Adım 1, 6 |
 | `apps/desktop` | Windows/Mac uygulaması (Electron) | ✅ Adım 2 (ses akışı), 3 (doğrudan araçlar), 4 (onay, durdurma, geçmiş) · ⏳ 7 |
-| `apps/mobile` | iPhone/Android uygulaması (Expo) | ✅ Adım 5 · ⏳ 6 |
+| `apps/mobile` | iPhone/Android uygulaması (Expo) | ✅ Adım 5, 6 (bilgisayara komut) |
 
 ## Güvenlik ilkeleri
 
@@ -45,6 +45,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 | ekran-goruntusu | ekran_goruntusu_al (yalnızca kaydeder, hiçbir yere göndermez) | güvenli | masaüstü |
 | klavye | klavye_yaz (öndeki pencereye yazar, isteğe bağlı Enter) | onay | Windows |
 | komut | komut_calistir | onay | Windows |
+| bilgisayar | bilgisayarda_yap (isteği bağlı bilgisayara iletir; bilgisayar kendi kurallarını uygular, onayı telefona sorar) | güvenli | telefon (bilgisayar bağlıyken) |
 
 **Koddaki sabit kurallar:**
 - `dosya_ac` program ve betik açmaz (.exe, .bat, .ps1, .lnk, .js…).
@@ -122,6 +123,8 @@ Gerekenler: ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-
    curl https://jarvis-proxy.<hesabin>.workers.dev/health
    ```
 
+**Telefon ↔ bilgisayar rölesi:** `wrangler deploy` röleyi (Durable Object, ücretsiz katmanda SQLite tabanlı) kendiliğinden kurar; ek ayar gerekmez. Röle yalnızca şifreli zarf taşır.
+
 **Ücretsiz katman:** Günde 100.000 istek; kişisel kullanım için fazlasıyla yeterli. Yapay zekâ ve ElevenLabs ücretleri kendi hesaplarından düşer.
 
 ## Masaüstü uygulaması
@@ -153,7 +156,7 @@ npm run start -w @jarvis/desktop
 Expo ile yazıldı; derleme bulutta (EAS) yapıldığı için **Mac gerekmez**. Küre masaüstüyle aynı koddur.
 
 **Telefonda neler var:** sohbet, iki alkış ya da **KONUŞ** ile uyanma, yazarak sorma, saat, notlar, web araması, sesli/dokunmalı onay, **DURDUR**, işlem geçmişi, ayarlar (ses, hız, uyandırma, hassasiyet, yetenekler, tam yetki).
-**Bilerek yok:** ekran/klavye kontrolü, dosya, komut satırı (Adım 6'da telefondan bilgisayara komut gelecek). Alkış yalnızca uygulama açık ve ekrandayken dinlenir; arka plana geçince mikrofon kapanır ve iş durur.
+**Bilerek yok:** telefonda ekran/klavye kontrolü, dosya, komut satırı. Bunlar bağlı bilgisayara yaptırılır (aşağıda). Alkış yalnızca uygulama açık ve ekrandayken dinlenir; arka plana geçince mikrofon kapanır ve iş durur.
 
 **İlk kurulum (bir kez):**
 1. https://expo.dev adresinden ücretsiz hesap açın.
@@ -205,6 +208,31 @@ Uygulama bir sonraki açılışta indirir. Yerel modül eklenmediyse (yalnızca 
 **Profiller (`eas.json`):** `development` (geliştirme sürümü, iç dağıtım) · `preview` (deneme `.apk`/iPhone, iç dağıtım) · `production` (mağaza; Android `.aab`, sürüm numarası otomatik artar).
 
 **Güvenlik:** Telefonda API anahtarı yok. Cihaz jetonu iOS Keychain / Android Keystore'da (`expo-secure-store`). Sunucu adresi `https://` olmalı. "Eşleşmeyi kaldır" jetonu sunucuda da iptal eder.
+
+## Telefondan bilgisayara komut
+
+"Bilgisayarda Spotify'ı aç", "PC'de kira dosyasını sil" gibi isteklerde telefondaki JARVIS isteği bilgisayardaki JARVIS'e iletir; cevap telefonda okunur.
+
+**Bağlamak (bir kez):**
+1. Bilgisayar: **Ayarlar → Telefon → Telefon ekle** → 6 haneli kod çıkar (5 dakika geçerli, tek kullanımlık).
+2. Telefon: **Ayarlar → Bilgisayar** → kodu gir → **Bağlan**.
+3. İki ekranda da 6 haneli **doğrulama kodu** görünür. Aynıysa ikisinde de onayla (**Aynı, bağla**). Farklıysa araya biri girmiştir; bağlama.
+
+**Güvenlik:**
+
+| Konu | Nasıl |
+|---|---|
+| Şifreleme | Uçtan uca: X25519 anahtar değişimi + XChaCha20-Poly1305 (`packages/core/src/e2e.ts`). Sunucu yalnızca "kim kime zarf gönderdi"yi görür, içeriği göremez ya da değiştiremez. |
+| Araya girme | Doğrulama kodu iki cihazın anahtarlarından hesaplanır; sunucu dahil araya giren biri aynı kodu üretemez. |
+| Anahtarlar | Gizli anahtar bilgisayarda Windows'un şifreli deposunda, telefonda Keychain/Keystore'da. |
+| Tanınmayan cihaz | Eşleşmemiş cihazın komutu bilgisayarda sessizce yok sayılır. Eski/tekrarlanan mesaj reddedilir. |
+| Yanlış kod | 5 yanlış denemeden sonra 10 dakika kilit. |
+| Onay | Telefondan gelen işte, tam yetki açık olsa bile, onay gerektiren her şey telefona sorulur (sesli ya da dokunarak). 90 sn cevap yoksa yapılmaz. |
+| Durdurma | Telefondaki **DURDUR** bilgisayarda acil durdurma gibi çalışır; bilgisayarda Ctrl+Alt+End de uzaktan gelen işi keser. |
+| Kayıt | Her uzak komut, kimden geldiği ve sonucu bilgisayarın işlem geçmişine yazılır. |
+| Kaldırma | Bilgisayarda Ayarlar → Telefon → **Kaldır**; telefonda Ayarlar → Bilgisayar → **Bağlantıyı kaldır**. |
+
+Telefon yalnızca uygulama açıkken bağlıdır. Bilgisayar kapalıysa ya da JARVIS açık değilse telefon bunu hemen söyler.
 
 **Mağaza:** gizlilik politikası taslağı, TR/EN açıklamalar ve ekran görüntüsü listesi [apps/mobile/STORE.md](apps/mobile/STORE.md) dosyasında.
 

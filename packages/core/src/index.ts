@@ -12,3 +12,5 @@ export * from './pc.js';
 export * from './fuzzy.js';
 export * from './files.js';
 export * from './audio.js';
+export * from './e2e.js';
+export * from './relay.js';

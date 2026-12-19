@@ -102,6 +102,9 @@ describe('mobil kurallar', () => {
     const host: Host = { platform: 'mobil', storage: { get: async () => null, set: async () => {} }, openUrl: async () => {} };
     const ids = new Set(createRegistry().active('mobil', { ...DEFAULT_SETTINGS, skills: {} }, host).map((r) => r.skill.id));
     expect([...ids].sort()).toEqual(['notlar', 'saat', 'web']);
+    // Bilgisayar bağlıysa yalnızca "bilgisayara komut" eklenir
+    const withPc = createRegistry().active('mobil', { ...DEFAULT_SETTINGS, skills: {} }, { ...host, pc: { ask: async () => 'ok' } });
+    expect([...new Set(withPc.map((r) => r.skill.id))].sort()).toEqual(['bilgisayar', 'notlar', 'saat', 'web']);
   });
 
   it('küre HTML’i masaüstü küresiyle eş (gen-orb çalıştırılmış)', () => {

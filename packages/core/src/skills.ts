@@ -23,13 +23,20 @@ export interface Host {
   screenshot?: ScreenshotAccess;
   /** Öndeki pencereye klavyeyle yazar. Çağırmadan önce çekirdek banka/şifre kuralını denetler. */
   keyboard?: KeyboardAccess;
+  /** Telefondan bilgisayara uçtan uca şifreli komut (yalnızca bilgisayar bağlıyken). */
+  pc?: RemotePc;
+}
+
+export interface RemotePc {
+  /** İsteği bilgisayardaki JARVIS'e gönderir, cevabını döndürür. Bilgisayarın sorduğu onaylar telefonda sorulur. */
+  ask(text: string, signal: AbortSignal): Promise<string>;
 }
 
 export interface KeyboardAccess {
   type(text: string, opts: { enter?: boolean }, signal: AbortSignal): Promise<void>;
 }
 
-export type HostCapability = 'openUrl' | 'runCommand' | 'apps' | 'windows' | 'audio' | 'files' | 'clipboard' | 'screenshot' | 'keyboard';
+export type HostCapability = 'openUrl' | 'runCommand' | 'apps' | 'windows' | 'audio' | 'files' | 'clipboard' | 'screenshot' | 'keyboard' | 'pc';
 
 /** Yetenek bu cihazda çalışabilir mi (gerekli imkânların hepsi var mı). */
 export function hostSupports(skill: Pick<Skill, 'gerekir'>, host?: Partial<Host>): boolean {
@@ -75,6 +82,8 @@ export interface ToolDef<A = Record<string, unknown>> {
   typesText?(args: A): string;
   /** Sonucu dış içerik mi (web sayfası, e-posta, ekran yazısı)? Öyleyse bu turdaki sonraki riskli işler her durumda sorulur. */
   taints?: boolean;
+  /** Varsayılandan (60 sn) uzun sürebilen araçlar için (ör. onay bekleyen uzak komut). */
+  timeoutMs?: number;
   run(args: A, ctx: ToolContext): Promise<ToolResult>;
 }
 

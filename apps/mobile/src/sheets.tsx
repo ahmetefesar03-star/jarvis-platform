@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { ProxyClient, type ActionEntry, type Settings, type WakeMethod } from '@jarvis/core';
+import { ProxyClient, type ActionEntry, type PairSas, type Settings, type WakeMethod } from '@jarvis/core';
+import { pcRemote } from './remote';
 import type { SkillInfo } from './assistant';
 import { netFetch } from './assistant';
 import { clearPairing, getToken, PhoneActionLog, saveSettings, savePairing, validProxyUrl } from './store';
@@ -89,6 +90,8 @@ export function SettingsSheet(p: {
             <Text style={s.small}>Anahtarlar telefonda değil, sunucuda durur. Telefon yalnızca cihaz jetonunu güvenli depoda saklar.</Text>
           </Section>
 
+          <PcSection paired={p.paired} notify={p.notify} />
+
           <Section title="Ses">
             <Text style={s.label}>ElevenLabs ses kimliği</Text>
             <TextInput style={s.input} value={voiceId} onChangeText={setVoiceId} autoCapitalize="none" autoCorrect={false} />
@@ -131,6 +134,69 @@ export function SettingsSheet(p: {
         </ScrollView>
       </View>
     </Modal>
+  );
+}
+
+/* ---------- Bilgisayar bağlantısı ---------- */
+
+function PcSection({ paired, notify }: { paired: boolean; notify(t: string, ms?: number): void }) {
+  const [, force] = useState(0);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sas, setSas] = useState<PairSas | null>(null);
+  const [waitingPc, setWaitingPc] = useState(false);
+  useEffect(() => pcRemote.subscribe(() => force((n) => n + 1)), []);
+  useEffect(() => { pcRemote.onPairSas = (s) => setSas(s); return () => { pcRemote.onPairSas = () => {}; }; }, []);
+
+  async function connect() {
+    if (!/^\d{6}$/.test(code.trim())) { notify('Bilgisayarda görünen 6 haneli kodu girin.'); return; }
+    setBusy(true);
+    try {
+      const link = await pcRemote.pair(code.trim());
+      setCode('');
+      notify(`${link.name} bağlandı. Artık "bilgisayarda …" diyebilirsiniz.`, 4000);
+    } catch (e) {
+      notify(String((e as Error).message ?? e));
+    } finally { setBusy(false); setSas(null); setWaitingPc(false); }
+  }
+
+  function unlink() {
+    Alert.alert('Bilgisayar bağlantısı kaldırılsın mı?', 'Yeniden bağlamak için bilgisayarda yeni kod almanız gerekir.', [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: 'Kaldır', style: 'destructive', onPress: () => void pcRemote.unlink() },
+    ]);
+  }
+
+  const link = pcRemote.link;
+  return (
+    <Section title="Bilgisayar">
+      {!paired ? <Text style={s.muted}>Önce yukarıdan sunucuyla eşleştirin.</Text> : link ? (
+        <>
+          <Text style={s.fg}>{link.name} {pcRemote.connected ? '· bağlantı hazır' : '· bağlanılıyor…'}</Text>
+          <Text style={s.small}>"Bilgisayarda Spotify’ı aç" gibi söyleyin. Bilgisayardaki onay gerektiren işler burada sorulur.</Text>
+          <View style={s.row}><Btn label="Bağlantıyı kaldır" onPress={unlink} /></View>
+        </>
+      ) : sas ? (
+        <>
+          <Text style={s.fg}>{sas.pcName} ile doğrulama kodu:</Text>
+          <Text style={s.bigCode}>{sas.sas}</Text>
+          <Text style={s.small}>{waitingPc ? 'Bilgisayarda "Aynı, bağla"ya basın…' : 'Bilgisayardaki kodla aynı mı? Farklıysa bağlanmayın.'}</Text>
+          {!waitingPc && (
+            <View style={s.row}>
+              <Btn label="Farklı" onPress={() => { sas.cancel(); setSas(null); }} />
+              <Btn label="Aynı, bağla" primary onPress={() => { setWaitingPc(true); sas.confirm(); }} />
+            </View>
+          )}
+        </>
+      ) : (
+        <>
+          <Text style={s.small}>Bilgisayardaki JARVIS’te Ayarlar → Telefon → "Telefon ekle"ye basın, çıkan 6 haneli kodu girin.</Text>
+          <TextInput style={s.input} value={code} onChangeText={setCode} placeholder="6 haneli kod" placeholderTextColor={C.muted} keyboardType="number-pad" maxLength={6} />
+          <View style={s.row}><Btn label={busy ? 'Bağlanıyor…' : 'Bağlan'} onPress={connect} disabled={busy} primary /></View>
+        </>
+      )}
+      <Text style={s.small}>Komutlar uçtan uca şifrelidir; sunucu içeriği göremez.</Text>
+    </Section>
   );
 }
 
@@ -253,5 +319,6 @@ const s = StyleSheet.create({
   entry: { gap: 2, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line },
   dim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 },
   card: { backgroundColor: C.panel, borderRadius: 16, padding: 20, gap: 12, borderWidth: 1, borderColor: C.warm },
+  bigCode: { color: C.accent, fontSize: 34, letterSpacing: 8, textAlign: 'center', fontWeight: '600', marginVertical: 4 },
   cardTitle: { color: C.fg, fontSize: 18, fontWeight: '600', lineHeight: 25 },
 });

@@ -59,3 +59,9 @@ label.check { display: flex; gap: 8px; align-items: center; }
 #history .row select, #history .row input { flex: 1; min-width: 0; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 4px; color: var(--fg); font: inherit; padding: 7px 9px; }
 #history .row select option { background: var(--bg); color: var(--fg); }
 #confirm-hint { min-height: 1.4em; margin: 8px 0 0; }
+
+/* Telefon bağlantısı */
+.phones { list-style: none; padding: 0; margin: 6px 0; }
+.phones li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
+.phone-pair { border: 1px solid rgba(95, 208, 228, 0.35); border-radius: 6px; padding: 10px 12px; margin: 8px 0; }
+.big-code { font: 600 2rem var(--mono); letter-spacing: 0.35em; text-align: center; color: var(--accent); margin: 6px 0; }

@@ -61,6 +61,23 @@
       </section>
 
       <section>
+        <h3>Telefon</h3>
+        <p id="phone-status" class="help"></p>
+        <ul id="phone-list" class="phones"></ul>
+        <div id="phone-pair" class="phone-pair" hidden>
+          <p class="help">Telefondaki JARVIS'te <b>Ayarlar → Bilgisayar</b> bölümüne bu kodu girin (5 dakika geçerli):</p>
+          <p id="phone-code" class="big-code"></p>
+        </div>
+        <div id="phone-sas" class="phone-pair" hidden>
+          <p class="help"><b id="phone-sas-name"></b> bağlanmak istiyor. Telefondaki doğrulama kodu bununla aynı mı?</p>
+          <p id="phone-sas-code" class="big-code"></p>
+          <div class="row"><button id="phone-sas-no" type="button">Farklı / iptal</button><button id="phone-sas-yes" type="button" class="primary">Aynı, bağla</button></div>
+        </div>
+        <div class="row"><button id="phone-add" type="button">Telefon ekle</button></div>
+        <p class="help">Telefondan gelen komutlar uçtan uca şifrelidir; sunucu içeriği göremez. Onay gerektiren işler telefona sorulur (tam yetki açık olsa bile). Ctrl+Alt+End bunları da durdurur.</p>
+      </section>
+
+      <section>
         <h3>Ses ve uyanma</h3>
         <label>ElevenLabs ses kimliği <input id="voice-id" type="text" spellcheck="false"></label>
         <label>Uyandırma yöntemi

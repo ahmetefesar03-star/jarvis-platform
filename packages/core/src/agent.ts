@@ -109,7 +109,7 @@ export async function runTurn(o: TurnOptions): Promise<TurnResult> {
     const ac = new AbortController();
     const onAbort = () => ac.abort();
     o.signal.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(() => ac.abort(), o.toolTimeoutMs ?? 60_000);
+    const timer = setTimeout(() => ac.abort(), found.tool.timeoutMs ?? o.toolTimeoutMs ?? 60_000);
     let out: ToolResult;
     try {
       out = await found.tool.run(args, { host: o.host, settings: o.settings, signal: ac.signal });

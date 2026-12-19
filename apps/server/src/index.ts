@@ -2,6 +2,8 @@ import type { Env } from './env.js';
 import { randomToken, safeEqual, sha256Hex } from './crypto.js';
 import { allow } from './limits.js';
 
+export { Relay } from './relay.js';
+
 /*
  * JARVIS proxy sunucusu
  * - API anahtarları yalnızca burada (Cloudflare gizli değişkenleri) durur; uygulamalar görmez.
@@ -48,7 +50,12 @@ async function route(req: Request, env: Env): Promise<Response> {
   if (!dev) return fail(401, 'Cihaz jetonu geçersiz. Uygulamayı sunucuyla yeniden eşleştirin.');
   if (!allow('dev:' + dev.hash, 90)) return fail(429, 'Çok fazla istek; bir dakika sonra tekrar deneyin.');
 
-  if (p === '/v1/devices/self' && req.method === 'DELETE') { await env.DEVICES.delete('dev:' + dev.hash); return json(200, { ok: true }); }
+  if (p === '/v1/devices/self' && req.method === 'DELETE') {
+    await env.DEVICES.delete('dev:' + dev.hash);
+    await relayStub(env)?.fetch(new Request('https://relay/kapat', { headers: { 'x-jarvis-device': relayId(dev.hash) } })).catch(() => null);
+    return json(200, { ok: true });
+  }
+  if (p === '/v1/relay' && req.method === 'GET') return relay(req, env, url, dev);
   if (p === '/v1/chat' && req.method === 'POST') return chat(req, env);
   if (p === '/v1/tts' && req.method === 'POST') return tts(req, env);
   if (p === '/v1/stt' && req.method === 'POST') return stt(req, env);
@@ -83,7 +90,9 @@ async function pairDevice(req: Request, env: Env): Promise<Response> {
 
 async function authenticate(req: Request, env: Env): Promise<{ hash: string; device: Device } | null> {
   const h = req.headers.get('Authorization') || '';
-  const m = /^Bearer ([A-Za-z0-9_-]{20,100})$/.exec(h);
+  // WebSocket istemcileri başlık ekleyemez: jeton alt protokolde gelir ("jarvis.v1, tok.<jeton>"), URL'de değil.
+  const proto = (req.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((x) => x.trim()).find((x) => x.startsWith('tok.'));
+  const m = /^Bearer ([A-Za-z0-9_-]{20,100})$/.exec(h) ?? (proto ? /^tok\.([A-Za-z0-9_-]{20,100})$/.exec(proto) : null);
   if (!m || !m[1]) return null;
   const hash = await sha256Hex(m[1]);
   const v = await env.DEVICES.get('dev:' + hash);
@@ -196,4 +205,18 @@ async function stt(req: Request, env: Env): Promise<Response> {
     if (up && up.status === 429) return fail(429, 'Konuşma tanıma sınırı doldu.');
   }
   return fail(env.GROQ_KEY || env.ELEVENLABS_KEY ? 502 : 503, env.GROQ_KEY || env.ELEVENLABS_KEY ? 'Konuşma tanınamadı (sağlayıcı hata verdi).' : 'Sunucuda konuşma tanıma anahtarı ayarlı değil.');
+}
+
+// ---------- Telefon ↔ bilgisayar rölesi ----------
+const relayId = (hash: string) => hash.slice(0, 24);
+const relayStub = (env: Env) => (env.RELAY ? env.RELAY.get(env.RELAY.idFromName('sahip')) : null);
+
+async function relay(req: Request, env: Env, url: URL, dev: { hash: string; device: Device }): Promise<Response> {
+  const stub = relayStub(env);
+  if (!stub) return fail(503, 'Röle bu sunucuda kurulu değil (wrangler.toml → durable_objects).');
+  if (req.headers.get('Upgrade') !== 'websocket') return fail(426, 'WebSocket bağlantısı bekleniyor.');
+  const role = url.searchParams.get('role') === 'pc' ? 'pc' : 'telefon';
+  const headers = new Headers({ Upgrade: 'websocket', 'x-jarvis-device': relayId(dev.hash), 'x-jarvis-role': role, 'x-jarvis-name': encodeURIComponent(dev.device.name).slice(0, 120) });
+  for (const k of ['Sec-WebSocket-Key', 'Sec-WebSocket-Version', 'Sec-WebSocket-Extensions']) { const v = req.headers.get(k); if (v) headers.set(k, v); }
+  return stub.fetch(new Request('https://relay/ws', { headers }));
 }

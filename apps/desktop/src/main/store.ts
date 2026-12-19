@@ -1,7 +1,7 @@
 import { app, safeStorage } from 'electron';
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseSettings, type ActionEntry, type ActionLog, type KeyValueStore, type Settings } from '@jarvis/core';
+import { createIdentity, parseSettings, type ActionEntry, type ActionLog, type Identity, type KeyValueStore, type PeerLink, type Settings } from '@jarvis/core';
 
 /** Kullanıcı verisi klasörü (testte JARVIS_DATA_DIR ile değiştirilebilir). */
 export function dataDir(): string {
@@ -20,7 +20,7 @@ function writeJson(file: string, value: unknown) {
   renameSync(tmp, file);
 }
 
-interface Config { proxyUrl?: string; settings?: unknown }
+interface Config { proxyUrl?: string; settings?: unknown; phones?: PeerLink[] }
 
 export class Store {
   private readonly cfgFile = join(dataDir(), 'ayarlar.json');
@@ -46,6 +46,22 @@ export class Store {
     if (!this.canEncrypt()) throw new Error('Bu bilgisayarda şifreli depolama yok; jeton kaydedilemedi.');
     writeFileSync(this.tokenFile, safeStorage.encryptString(t));
   }
+  /** Telefon bağlantısı için kalıcı anahtar çifti; gizli yarısı şifreli depoda. */
+  get identity(): Identity | null {
+    const f = join(dataDir(), 'cihaz-anahtari.bin');
+    if (!this.canEncrypt()) return null;
+    try {
+      if (existsSync(f) && statSync(f).size > 0) return JSON.parse(safeStorage.decryptString(readFileSync(f))) as Identity;
+    } catch { /* bozuksa yenisi üretilir; eski telefonlar yeniden eşleşmeli */ }
+    const id = createIdentity();
+    writeFileSync(f, safeStorage.encryptString(JSON.stringify(id)));
+    return id;
+  }
+
+  /** Bağlı telefonlar (yalnızca açık anahtarlar: gizli değildir). */
+  get phones(): PeerLink[] { const v = readJson<Config>(this.cfgFile, {}).phones; return Array.isArray(v) ? v : []; }
+  set phones(v: PeerLink[]) { writeJson(this.cfgFile, { ...readJson<Config>(this.cfgFile, {}), phones: v }); }
+
   private canEncrypt(): boolean {
     // Linux'ta anahtarlık yoksa Electron düz "basic_text" kullanır: yalnızca açıkça test modunda izin verilir.
     if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text') {

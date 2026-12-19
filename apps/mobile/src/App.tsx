@@ -14,6 +14,7 @@ import { Speaker } from './speaker';
 import { createPlaybackIO, setupAudioMode } from './playback';
 import { getProxyUrl, getToken, loadSettings } from './store';
 import { Orb } from './Orb';
+import { pcRemote } from './remote';
 import { ConfirmSheet, HistorySheet, SettingsSheet, type ConfirmView } from './sheets';
 import { C } from './theme';
 
@@ -81,6 +82,15 @@ export default function App() {
     if (clapWanted) micOn().catch((e) => notify(String((e as Error).message ?? e)));
     else if (!session.current) stream.stop();
   }, [clapWanted, settings.clapSensitivity, micOn, notify, stream]);
+
+  // Bilgisayar bağlantısı: yalnızca uygulama öndeyken ve sunucuyla eşleşmişken
+  useEffect(() => {
+    if (foreground && paired) void pcRemote.start();
+    else pcRemote.stop();
+  }, [foreground, paired]);
+  const [pcState, setPcState] = useState({ linked: false, online: false });
+  useEffect(() => pcRemote.subscribe(() => setPcState({ linked: Boolean(pcRemote.link), online: pcRemote.connected })), []);
+  pcRemote.confirm = (req) => askConfirm(req);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
@@ -262,6 +272,7 @@ export default function App() {
         </View>
 
         <View style={styles.middle}>
+          {pcState.linked && <Text style={styles.pc}>{pcState.online ? '● Bilgisayara bağlı' : '○ Bilgisayar bağlantısı bekleniyor'}</Text>}
           <Text style={styles.status} accessibilityLiveRegion="polite">{STATUS[state]}</Text>
         </View>
 
@@ -299,7 +310,7 @@ export default function App() {
         paired={Boolean(paired)}
         proxyUrl={proxyUrl}
         skills={assistant.skills(settings)}
-        onChanged={async () => { await refresh(); }}
+        onChanged={async () => { await refresh(); await pcRemote.restart(); }}
         notify={notify}
       />
       <HistorySheet visible={sheet === 'gecmis'} onClose={() => setSheet(null)} log={assistant.log} />
@@ -316,6 +327,7 @@ const styles = StyleSheet.create({
   chip: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: C.line },
   chipText: { color: C.fg, fontSize: 14 },
   middle: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 8 },
+  pc: { color: C.muted, fontSize: 12, marginBottom: 6 },
   status: { color: C.muted, fontSize: 14, letterSpacing: 2, textTransform: 'uppercase' },
   bottom: { gap: 10 },
   you: { color: C.muted, fontSize: 15, textAlign: 'center' },
