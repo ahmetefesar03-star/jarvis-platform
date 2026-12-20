@@ -131,6 +131,8 @@ describe('ses', () => {
     const r = await stt();
     expect(r.status).toBe(502);
     expect((await r.json()).error).toMatch(/Speech to Text" izni kapalı/);
+    respond = () => Response.json({ detail: { code: 'quota_exceeded', message: 'This request exceeds your quota of 10000.' } }, { status: 401 });
+    expect((await (await stt()).json()).error).toMatch(/kredisi bitti/);
     respond = () => new Response('server', { status: 500 });
     expect((await (await stt()).json()).error).toBe('Konuşma tanınamadı: ElevenLabs hata verdi (500).');
   });

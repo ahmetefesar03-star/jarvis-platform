@@ -171,7 +171,7 @@ async function tts(req: Request, env: Env): Promise<Response> {
   if (!up) return fail(502, 'ElevenLabs sunucusuna ulaşılamadı.');
   if (!up.ok || !up.body) {
     const t = await up.text().catch(() => '');
-    if (/quota|credits|limit/i.test(t) || up.status === 429) return fail(429, 'ElevenLabs kotası doldu.');
+    if (/quota|credits|limit/i.test(t) || up.status === 429) return fail(429, 'ElevenLabs kredisi bitti (aylık kota); seslendirme yapılamıyor.');
     return fail(502, `ElevenLabs hata verdi (${up.status}).`);
   }
   return new Response(up.body, { status: 200, headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' } });
@@ -217,12 +217,12 @@ async function stt(req: Request, env: Env): Promise<Response> {
       lastStatus = up ? up.status : 0;
       const detail = up ? (await up.text().catch(() => '')).slice(0, 300) : '';
       console.error(`ElevenLabs STT ${model}: ${lastStatus} ${detail.replace(/[^\x20-\x7E]/g, ' ')}`); // ses/metin değil, yalnızca hata
+      if (lastStatus === 429 || /quota|credits/i.test(detail)) return fail(429, 'ElevenLabs kredisi bitti (aylık kota). Konuşma tanıma için ücretsiz Groq anahtarı ekleyin ya da ElevenLabs planını yükseltin.');
       if (lastStatus === 401 || lastStatus === 403) {
         return fail(502, /permission|missing_permissions|speech_to_text/i.test(detail)
           ? 'ElevenLabs anahtarında "Speech to Text" izni kapalı. ElevenLabs → API Keys → anahtarı düzenleyip bu izni açın.'
           : `ElevenLabs anahtarı reddedildi (${lastStatus}). Anahtarı ve izinlerini kontrol edin.`);
       }
-      if (lastStatus === 429 || /quota|credits/i.test(detail)) return fail(429, 'ElevenLabs konuşma tanıma kotası doldu.');
       if (!(lastStatus === 400 || lastStatus === 404 || lastStatus === 422)) break; // model sorunu değilse diğer modeli denemenin anlamı yok
     }
     return fail(502, `Konuşma tanınamadı: ElevenLabs hata verdi (${lastStatus || 'bağlantı yok'}).`);
