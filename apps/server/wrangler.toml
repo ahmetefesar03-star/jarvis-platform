@@ -4,10 +4,10 @@ main = "src/index.ts"
 compatibility_date = "2024-12-01"
 
 # Eşleşmiş cihazların jetonları (yalnızca SHA-256 özetleri saklanır).
-# `npx wrangler kv namespace create DEVICES` çıktısındaki id'yi buraya yazın (id gizli değildir).
+# `npx wrangler kv namespace create DEVICES` çıktısındaki id (gizli değildir; hesabınız olmadan kullanılamaz).
 [[kv_namespaces]]
 binding = "DEVICES"
-id = "BURAYA_KV_ID"
+id = "6bfe8b22873941b3b32ed3d46aba85a1"
 
 [vars]
 # Model seçimi (gizli değil). Boş bırakılırsa koddaki varsayılanlar kullanılır.

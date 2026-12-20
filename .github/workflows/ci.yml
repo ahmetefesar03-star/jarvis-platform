@@ -33,3 +33,30 @@ jobs:
       - run: npm ci
       - run: npx vitest run apps/desktop packages/skills
       - run: npm run build:desktop
+  deploy-server:
+    # Testler geçince sunucuyu Cloudflare'e kendiliğinden yayınlar (terminal gerekmez).
+    # Bir kez: GitHub → Settings → Secrets and variables → Actions → CLOUDFLARE_API_TOKEN ve CLOUDFLARE_ACCOUNT_ID.
+    # Bu gizli değerler yoksa iş atlanır. Gizli anahtarlar (ABACUS_KEY vb.) Cloudflare'de kalır; burada yoktur.
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Anahtar var mı
+        id: k
+        run: echo "var=${{ secrets.CLOUDFLARE_API_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.k.outputs.var == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.k.outputs.var == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        if: steps.k.outputs.var == 'true'
+      - name: Sunucuyu yayınla
+        if: steps.k.outputs.var == 'true'
+        working-directory: apps/server
+        run: npx wrangler deploy

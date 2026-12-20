@@ -221,7 +221,7 @@ const xmlEsc = (s: string) => s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': 
 
 /** Azure Speech (ücretsiz katman: ayda 500.000 karakter). Varsayılan ses: tr-TR-AhmetNeural (erkek). */
 async function azureTts(env: Env, text: string): Promise<TtsTry> {
-  const region = env.AZURE_SPEECH_REGION!.toLowerCase();
+  const region = env.AZURE_SPEECH_REGION!.toLowerCase().replace(/[^a-z0-9]/g, ''); // "West Europe" → "westeurope"
   if (!/^[a-z0-9]{3,30}$/.test(region)) return { ok: false, quota: false, msg: 'AZURE_SPEECH_REGION geçersiz (ör. westeurope).' };
   const voice = env.AZURE_VOICE && /^[a-z]{2}-[A-Z]{2}-[A-Za-z0-9]+Neural$/.test(env.AZURE_VOICE) ? env.AZURE_VOICE : 'tr-TR-AhmetNeural';
   const ssml = `<speak version="1.0" xml:lang="${voice.slice(0, 5)}"><voice name="${voice}">${xmlEsc(text)}</voice></speak>`;
@@ -240,6 +240,20 @@ async function azureTts(env: Env, text: string): Promise<TtsTry> {
 }
 
 // ---------- Ses: konuşmadan metne ----------
+/*
+ * Whisper sessizlik ya da gürültüde eğitim verisindeki video altyazılarını "duyar"
+ * ("İzlediğiniz için teşekkür ederim", "Altyazı M.K." …). Bunlar konuşma sayılmaz.
+ */
+const HALLUCINATIONS = [
+  /^izlediğiniz için teşekkür(ler| ederim)/, /^altyaz[ıi]/, /^abone ol/, /^kanal[ıi]ma abone/, /^bir sonraki videoda/, /^videoyu beğen/,
+  /^beğenmeyi ve abone/, /^hoşça kalın$/, /^thanks? (you )?for watching/, /^subtitles? by/, /^amara\.org/,
+];
+export function dropHallucination(text: string): string {
+  const t = text.trim();
+  const n = t.toLocaleLowerCase('tr-TR').replace(/[.!?…,\s]+$/g, '').trim();
+  return HALLUCINATIONS.some((re) => re.test(n)) ? '' : t;
+}
+
 async function stt(req: Request, env: Env): Promise<Response> {
   const type = (req.headers.get('Content-Type') || '').split(';')[0]?.trim() || '';
   if (!/^audio\/(webm|ogg|wav|x-wav|mpeg|mp4|m4a|x-m4a|aac|3gpp)$/.test(type)) return fail(415, 'Ses biçimi desteklenmiyor.');
@@ -259,7 +273,7 @@ async function stt(req: Request, env: Env): Promise<Response> {
     const up = await fetch((env.GROQ_URL || 'https://api.groq.com/openai/v1') + '/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${env.GROQ_KEY}` }, body: fd }).catch(() => null);
     if (up && up.ok) {
       const j = (await up.json().catch(() => ({}))) as { text?: string };
-      return json(200, { text: String(j.text ?? '').trim(), provider: 'groq' });
+      return json(200, { text: dropHallucination(String(j.text ?? '')), provider: 'groq' });
     }
   }
   if (env.ELEVENLABS_KEY) {
@@ -274,7 +288,7 @@ async function stt(req: Request, env: Env): Promise<Response> {
       const up = await fetch((env.ELEVENLABS_URL || 'https://api.elevenlabs.io') + '/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': env.ELEVENLABS_KEY }, body: fd }).catch(() => null);
       if (up && up.ok) {
         const j = (await up.json().catch(() => ({}))) as { text?: string };
-        return json(200, { text: String(j.text ?? '').trim(), provider: 'elevenlabs' });
+        return json(200, { text: dropHallucination(String(j.text ?? '')), provider: 'elevenlabs' });
       }
       lastStatus = up ? up.status : 0;
       const detail = up ? (await up.text().catch(() => '')).slice(0, 300) : '';

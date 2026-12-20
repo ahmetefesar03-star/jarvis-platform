@@ -126,6 +126,8 @@ Gerekenler: ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-
    curl https://jarvis-proxy.<hesabin>.workers.dev/health
    ```
 
+**Otomatik yayın (bir kez ayarla, sonra terminal yok):** Cloudflare → sağ üst profil → **API Tokens** → **Create Token** → **Edit Cloudflare Workers** şablonu → Continue → Create; çıkan jetonu kopyala. GitHub'da bu depo → **Settings → Secrets and variables → Actions → New repository secret**: `CLOUDFLARE_API_TOKEN` = jeton, `CLOUDFLARE_ACCOUNT_ID` = Cloudflare'deki Account ID. Bundan sonra `main`'e gelen her değişiklik testleri geçince sunucuya kendiliğinden yayınlanır.
+
 **Telefon ↔ bilgisayar rölesi:** `wrangler deploy` röleyi (Durable Object, ücretsiz katmanda SQLite tabanlı) kendiliğinden kurar; ek ayar gerekmez. Röle yalnızca şifreli zarf taşır.
 
 **Ücretsiz katman:** Günde 100.000 istek; kişisel kullanım için fazlasıyla yeterli. Yapay zekâ ve ElevenLabs ücretleri kendi hesaplarından düşer.

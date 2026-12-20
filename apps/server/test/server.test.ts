@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index.js';
 import { _resetLimits } from '../src/limits.js';
-import { _resetTts } from '../src/index.js';
+import { _resetTts, dropHallucination } from '../src/index.js';
 import type { Env, KV } from '../src/env.js';
 import { ProxyClient, readSse } from '../../../packages/core/src/index.js';
 
@@ -126,6 +126,19 @@ describe('sohbet', () => {
 });
 
 describe('ses', () => {
+  it('Whisper\'ın sessizlikte uydurduğu altyazı cümleleri konuşma sayılmaz', () => {
+    expect(dropHallucination(' İzlediğiniz için teşekkür ederim. ')).toBe('');
+    expect(dropHallucination('Altyazı M.K.')).toBe('');
+    expect(dropHallucination('Teşekkürler.')).toBe('Teşekkürler.');
+    expect(dropHallucination('Yarın hava nasıl olacak?')).toBe('Yarın hava nasıl olacak?');
+  });
+  it('Azure bölgesi "West Europe" yazılsa da çalışır', async () => {
+    env.AZURE_SPEECH_KEY = 'az'; env.AZURE_SPEECH_REGION = ' West Europe '; delete env.ELEVENLABS_KEY;
+    respond = () => new Response(new Uint8Array([1]), { headers: { 'Content-Type': 'audio/mpeg' } });
+    const t = await pair();
+    expect((await call('/v1/tts', { method: 'POST', headers: auth(t), json: { text: 'a' } })).status).toBe(200);
+    expect(upstream.at(-1)!.url).toBe('https://westeurope.tts.speech.microsoft.com/cognitiveservices/v1');
+  });
   it('TTS ElevenLabs\'e anahtarla gider ve mp3 akışı döner', async () => {
     respond = () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'audio/mpeg' } });
     const t = await pair();
