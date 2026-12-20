@@ -8,3 +8,4 @@ GOOGLE_CLIENT_ID=<google-istemci-kimligi>.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=<google-istemci-sirri>
 AZURE_SPEECH_KEY=<azure-speech-anahtari>
 AZURE_SPEECH_REGION=westeurope
+GEMINI_KEY=<gemini-anahtari>

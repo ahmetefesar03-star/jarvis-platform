@@ -112,6 +112,7 @@ Gerekenler: ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-
    ```
 
    - `PAIRING_CODE`: en az 16 karakterlik, kendi uydurduğun rastgele bir kod. Cihaz eşleştirirken bunu gireceksin.
+   - İsteğe bağlı yedek yapay zekâ: **Gemini** (ücretsiz). [aistudio.google.com](https://aistudio.google.com) → **Get API key** → anahtarı `npx wrangler secret put GEMINI_KEY` ile gir. Sıra: Abacus → Gemini → Groq; biri anahtar/kota/model hatası verirse sıradakine geçilir ve hata mesajında her birinin nedeni yazar.
 
 4. Yayına al. Çıktıda `https://jarvis-proxy.<hesabin>.workers.dev` adresi görünür:
 

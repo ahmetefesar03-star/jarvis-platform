@@ -92,6 +92,28 @@ describe('sohbet', () => {
     expect(r.headers.get('X-Jarvis-Provider')).toBe('groq');
     expect((await readSse(r.body!)).text).toBe('Groq cevabı');
   });
+  it('Abacus anahtarı reddedilirse Gemini\'ye geçer; model adı yoksa sıradaki modeli dener', async () => {
+    env.GEMINI_KEY = 'gem-test';
+    const models: string[] = [];
+    respond = (url, init) => {
+      const m = JSON.parse(String(init.body)).model; models.push(`${new URL(url).hostname}:${m}`);
+      if (url.includes('abacus')) return new Response('{"error":"bad key"}', { status: 401 });
+      if (m === 'gemini-flash-latest') return new Response('{"error":{"message":"model not found"}}', { status: 404 });
+      return sseBody('Tamam');
+    };
+    const t = await pair();
+    const r = await call('/v1/chat', { method: 'POST', headers: auth(t), json: { messages: [{ role: 'user', content: 'selam' }] } });
+    expect(r.headers.get('X-Jarvis-Provider')).toBe('gemini');
+    expect(models).toEqual(['routellm.abacus.ai:gpt-4.1', 'generativelanguage.googleapis.com:gemini-flash-latest', 'generativelanguage.googleapis.com:gemini-2.5-flash']);
+    expect((upstream.at(-1)!.init.headers as Record<string, string>).Authorization).toBe('Bearer gem-test');
+  });
+  it('hepsi başarısızsa her sağlayıcının nedenini söyler', async () => {
+    respond = (url) => (url.includes('abacus') ? new Response('', { status: 401 }) : new Response('{"error":"model_not_found"}', { status: 404 }));
+    const t = await pair();
+    const r = await call('/v1/chat', { method: 'POST', headers: auth(t), json: { messages: [{ role: 'user', content: 'a' }] } });
+    expect(r.status).toBe(502);
+    expect((await r.json()).error).toBe('Yapay zekâya ulaşılamadı. abacus: anahtar geçersiz (401); groq: "openai/gpt-oss-120b" modeli yok; groq: "llama-3.3-70b-versatile" modeli yok.');
+  });
   it('hepsi sınırdaysa 429 döner; geçersiz istekleri dışarı göndermez', async () => {
     respond = () => new Response('', { status: 429 });
     const t = await pair();

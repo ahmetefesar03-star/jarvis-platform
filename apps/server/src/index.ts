@@ -43,7 +43,7 @@ async function route(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
   const p = url.pathname;
   if (p === '/health' && req.method === 'GET') {
-    return json(200, { ok: true, chat: Boolean(env.ABACUS_KEY || env.GROQ_KEY), tts: Boolean(env.ELEVENLABS_KEY || (env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION)), stt: Boolean(env.GROQ_KEY || env.ELEVENLABS_KEY), google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) });
+    return json(200, { ok: true, chat: Boolean(env.ABACUS_KEY || env.GEMINI_KEY || env.GROQ_KEY), tts: Boolean(env.ELEVENLABS_KEY || (env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION)), stt: Boolean(env.GROQ_KEY || env.ELEVENLABS_KEY), google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) });
   }
   if (p === '/v1/devices' && req.method === 'POST') return pairDevice(req, env);
   // Google'ın tarayıcıyı geri yönlendirdiği adres: cihaz jetonu yok, tek kullanımlık "state" ile doğrulanır.
@@ -128,29 +128,42 @@ async function chat(req: Request, env: Env): Promise<Response> {
   const tools = Array.isArray(body.tools) && body.tools.length <= 64 ? body.tools : undefined;
   const vision = body.purpose === 'gorsel';
 
-  const attempts: { name: string; url: string; key?: string; model: string }[] = [
-    { name: 'abacus', url: (env.ABACUS_URL || 'https://routellm.abacus.ai/v1') + '/chat/completions', key: env.ABACUS_KEY, model: (vision ? env.VISION_MODEL : env.CHAT_MODEL) || 'gpt-4.1' },
+  // Sıra: Abacus → Gemini → Groq. Model adı reddedilirse (404/400 "model") aynı sağlayıcıda sıradaki model denenir.
+  const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => Boolean(x)))];
+  const providers: { name: string; url: string; key?: string; models: string[] }[] = [
+    { name: 'abacus', url: (env.ABACUS_URL || 'https://routellm.abacus.ai/v1') + '/chat/completions', key: env.ABACUS_KEY, models: uniq(vision ? [env.VISION_MODEL, 'gpt-4.1'] : [env.CHAT_MODEL, 'gpt-4.1', 'route-llm']) },
+    { name: 'gemini', url: (env.GEMINI_URL || 'https://generativelanguage.googleapis.com/v1beta/openai') + '/chat/completions', key: env.GEMINI_KEY, models: uniq([env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-2.5-flash']) },
   ];
-  if (!vision) attempts.push({ name: 'groq', url: (env.GROQ_URL || 'https://api.groq.com/openai/v1') + '/chat/completions', key: env.GROQ_KEY, model: env.GROQ_MODEL || 'llama-3.3-70b-versatile' });
+  if (!vision) providers.push({ name: 'groq', url: (env.GROQ_URL || 'https://api.groq.com/openai/v1') + '/chat/completions', key: env.GROQ_KEY, models: uniq([env.GROQ_MODEL, 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile']) });
 
-  let last = 'Sunucuda yapay zekâ anahtarı ayarlı değil.';
-  let lastStatus = 503;
-  for (const a of attempts) {
-    if (!a.key) continue;
-    const up = await fetch(a.url, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${a.key}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      body: JSON.stringify({ model: a.model, messages, tools, stream: true, temperature: 0.6 }),
-    }).catch(() => null);
-    if (up && up.ok && up.body) {
-      return new Response(up.body, { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Jarvis-Provider': a.name } });
+  const problems: string[] = [];
+  let quota = false, anyKey = false;
+  for (const p of providers) {
+    if (!p.key) continue;
+    anyKey = true;
+    for (const model of p.models) {
+      const up = await fetch(p.url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${p.key}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify({ model, messages, tools, stream: true, temperature: 0.6 }),
+      }).catch(() => null);
+      if (up && up.ok && up.body) {
+        return new Response(up.body, { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Jarvis-Provider': p.name } });
+      }
+      const st = up ? up.status : 0;
+      const detail = up ? (await up.text().catch(() => '')).slice(0, 300) : '';
+      console.error(`sohbet ${p.name} ${model}: ${st} ${detail.replace(/[^\x20-\x7E]/g, ' ')}`); // sağlayıcının hata metni; konuşma içeriği değil
+      const modelProblem = st === 404 || ((st === 400 || st === 422) && /model/i.test(detail));
+      if (modelProblem) { problems.push(`${p.name}: "${model}" modeli yok`); continue; }
+      if (st === 401 || st === 403) problems.push(`${p.name}: anahtar geçersiz (${st})`);
+      else if (st === 429 || st === 402 || /quota|credit|exceeded/i.test(detail)) { quota = true; problems.push(`${p.name}: kota/kredi doldu`); }
+      else if (st === 400) return fail(400, `${p.name} isteği reddetti (400).`); // isteğin kendisi hatalı: başka sağlayıcı da reddeder
+      else problems.push(`${p.name}: ${st ? `hata ${st}` : 'ulaşılamadı'}`);
+      break; // bu sağlayıcıdaki diğer modelleri denemenin anlamı yok
     }
-    lastStatus = up ? up.status : 502;
-    last = up ? `${a.name} hata verdi (${up.status}).` : `${a.name} sunucusuna ulaşılamadı.`;
-    // Kredi/sınır/sunucu hatasında sıradaki sağlayıcıya geç; isteğin kendisi hatalıysa (400) geçmenin anlamı yok.
-    if (up && up.status === 400) break;
   }
-  return fail(lastStatus === 401 || lastStatus === 403 ? 502 : lastStatus === 429 || lastStatus === 402 ? 429 : 502, last);
+  if (!anyKey) return fail(503, 'Sunucuda yapay zekâ anahtarı ayarlı değil.');
+  return fail(quota && problems.every((x) => /kota/.test(x)) ? 429 : 502, `Yapay zekâya ulaşılamadı. ${problems.join('; ')}.`);
 }
 
 // ---------- Ses: metinden sese ----------
