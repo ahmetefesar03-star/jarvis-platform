@@ -248,7 +248,7 @@ function renderSettings() {
   if (durum.proxyUrl) urlInput.value = durum.proxyUrl; // başarısız denemede yazılan adres silinmesin
   $('unpair-btn').hidden = !durum.paired;
   $<HTMLInputElement>('voice-id').value = s.voiceId;
-  $<HTMLSelectElement>('voice-provider').value = s.voiceProvider ?? 'elevenlabs';
+  $<HTMLSelectElement>('voice-provider').value = s.voiceProvider ?? 'ucretsiz';
   $<HTMLSelectElement>('wake-method').value = s.wakeMethod;
   $<HTMLInputElement>('sens').value = String(s.clapSensitivity);
   $('sens-val').textContent = String(s.clapSensitivity);

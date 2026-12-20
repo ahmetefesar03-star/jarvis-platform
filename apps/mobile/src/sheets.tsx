@@ -98,8 +98,8 @@ export function SettingsSheet(p: {
 
           <Section title="Ses">
             <View style={s.row}>
+              <Btn label="Ahmet" onPress={() => setProvider('ucretsiz')} primary={provider === 'ucretsiz' || provider === 'azure'} />
               <Btn label="ElevenLabs" onPress={() => setProvider('elevenlabs')} primary={provider === 'elevenlabs'} />
-              <Btn label="Ahmet (Azure)" onPress={() => setProvider('azure')} primary={provider === 'azure'} />
             </View>
             <Text style={s.small}>ElevenLabs seçiliyken kredisi biterse JARVIS kendiliğinden Ahmet sesine geçer.</Text>
             <Text style={s.label}>ElevenLabs ses kimliği</Text>

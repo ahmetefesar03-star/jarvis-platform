@@ -17,17 +17,37 @@
   "devDependencies": {
     "@jarvis/core": "*",
     "@jarvis/skills": "*",
+    "@types/ws": "^8.18.2",
     "electron": "45.6.0",
     "electron-builder": "26.18.0",
-    "esbuild": "^0.24.0"
+    "esbuild": "^0.24.0",
+    "ws": "^8.18.0"
   },
   "build": {
     "appId": "com.efe.asistan",
     "productName": "JARVIS",
-    "directories": { "output": "release" },
-    "files": ["dist/**", "package.json"],
-    "win": { "target": "nsis", "icon": "build/icon.ico" },
-    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "JARVIS-Kurulum-${version}.exe" },
-    "publish": [{ "provider": "github", "owner": "ahmetefesar03-star", "repo": "jarvis-platform" }]
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "JARVIS-Kurulum-${version}.exe"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "ahmetefesar03-star",
+        "repo": "jarvis-platform"
+      }
+    ]
   }
 }

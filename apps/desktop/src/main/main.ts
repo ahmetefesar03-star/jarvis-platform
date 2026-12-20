@@ -7,6 +7,7 @@ import { Store, FileActionLog } from './store.js';
 import { Assistant } from './assistant.js';
 import { disposePc, warmPc } from './pc.js';
 import { RemoteLink } from './remote.js';
+import { speakText } from './voice.js';
 
 const ORIGIN = 'app://jarvis';
 const RENDERER_DIR = join(__dirname, 'renderer');
@@ -134,8 +135,12 @@ function registerIpc() {
   handle('ses', async (a: { text?: string }) => {
     const text = String(a?.text ?? '').trim().slice(0, 2500);
     if (!text) return { error: 'boş' };
-    const r = await assistant.proxy().tts(text, store.settings.voiceId, assistant.stop.signal, store.settings.voiceProvider);
-    return { audio: new Uint8Array(await r.arrayBuffer()) };
+    const r = await speakText(text, {
+      provider: store.settings.voiceProvider,
+      signal: assistant.stop.signal,
+      server: async (t, signal) => new Uint8Array(await (await assistant.proxy().tts(t, store.settings.voiceId, signal, store.settings.voiceProvider)).arrayBuffer()),
+    });
+    return { audio: r.audio, engine: r.engine };
   });
   handle('yaziya-cevir', async (a: { audio?: Uint8Array; mime?: string }) => {
     if (!(a?.audio instanceof Uint8Array) || a.audio.byteLength < 200 || a.audio.byteLength > 10_000_000) return { error: 'Ses kaydı geçersiz.' };
