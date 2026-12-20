@@ -76,7 +76,7 @@ Eski tek parça uygulama (`ahmetefesar03-star/jarvis`, v2.x) bu repodan bağıms
 
 ## Proxy sunucuyu kurmak (ücretsiz, ~10 dakika)
 
-Gerekenler: ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-up) ve Node.js 20+. Komutlar Windows PowerShell'de de aynı.
+Gerekenler: ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-up) ve Node.js 22 (LTS). Komutlar Windows PowerShell'de de aynı.
 
 1. Bağımlılıkları kur ve Cloudflare'e giriş yap:
 
