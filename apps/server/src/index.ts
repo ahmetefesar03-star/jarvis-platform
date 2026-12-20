@@ -222,7 +222,10 @@ const xmlEsc = (s: string) => s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': 
 /** Azure Speech (ücretsiz katman: ayda 500.000 karakter). Varsayılan ses: tr-TR-AhmetNeural (erkek). */
 async function azureTts(env: Env, text: string): Promise<TtsTry> {
   const region = env.AZURE_SPEECH_REGION!.toLowerCase().replace(/[^a-z0-9]/g, ''); // "West Europe" → "westeurope"
-  if (!/^[a-z0-9]{3,30}$/.test(region)) return { ok: false, quota: false, msg: 'AZURE_SPEECH_REGION geçersiz (ör. westeurope).' };
+  if (!/^[a-z0-9]{3,30}$/.test(region)) {
+    const n = env.AZURE_SPEECH_REGION!.trim().length;
+    return { ok: false, quota: false, msg: n > 30 ? `AZURE_SPEECH_REGION'a bölge adı yerine uzun bir değer (${n} karakter, büyük ihtimalle anahtar) girilmiş. Bölgeye yalnızca westeurope yazın.` : 'AZURE_SPEECH_REGION geçersiz; westeurope yazın.' };
+  }
   const voice = env.AZURE_VOICE && /^[a-z]{2}-[A-Z]{2}-[A-Za-z0-9]+Neural$/.test(env.AZURE_VOICE) ? env.AZURE_VOICE : 'tr-TR-AhmetNeural';
   const ssml = `<speak version="1.0" xml:lang="${voice.slice(0, 5)}"><voice name="${voice}">${xmlEsc(text)}</voice></speak>`;
   const url = env.AZURE_TTS_URL || `https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`;
