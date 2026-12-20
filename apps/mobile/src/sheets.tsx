@@ -20,6 +20,7 @@ export function SettingsSheet(p: {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [voiceId, setVoiceId] = useState(p.settings.voiceId);
+  const [provider, setProvider] = useState(p.settings.voiceProvider);
   const [wake, setWake] = useState<WakeMethod>(p.settings.wakeMethod);
   const [sens, setSens] = useState(p.settings.clapSensitivity);
   const [rate, setRate] = useState(p.settings.speechRate);
@@ -29,7 +30,7 @@ export function SettingsSheet(p: {
   useEffect(() => {
     if (!p.visible) return;
     if (p.proxyUrl) setUrl(p.proxyUrl); // başarısız denemede yazılan adres silinmesin
-    setVoiceId(p.settings.voiceId); setWake(p.settings.wakeMethod); setSens(p.settings.clapSensitivity);
+    setVoiceId(p.settings.voiceId); setProvider(p.settings.voiceProvider); setWake(p.settings.wakeMethod); setSens(p.settings.clapSensitivity);
     setRate(p.settings.speechRate); setFull(p.settings.fullAccess);
     setSkills(Object.fromEntries(p.skills.map((s) => [s.id, s.acik])));
   }, [p.visible]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -69,7 +70,7 @@ export function SettingsSheet(p: {
   }
 
   async function save() {
-    await saveSettings({ voiceId: voiceId.trim(), wakeMethod: wake, clapSensitivity: sens, speechRate: rate, fullAccess: full, skills });
+    await saveSettings({ voiceId: voiceId.trim(), voiceProvider: provider, wakeMethod: wake, clapSensitivity: sens, speechRate: rate, fullAccess: full, skills });
     await p.onChanged();
     p.onClose();
     p.notify('Ayarlar kaydedildi.', 2000);
@@ -96,6 +97,11 @@ export function SettingsSheet(p: {
           <PcSection paired={p.paired} notify={p.notify} />
 
           <Section title="Ses">
+            <View style={s.row}>
+              <Btn label="ElevenLabs" onPress={() => setProvider('elevenlabs')} primary={provider === 'elevenlabs'} />
+              <Btn label="Ahmet (Azure)" onPress={() => setProvider('azure')} primary={provider === 'azure'} />
+            </View>
+            <Text style={s.small}>ElevenLabs seçiliyken kredisi biterse JARVIS kendiliğinden Ahmet sesine geçer.</Text>
             <Text style={s.label}>ElevenLabs ses kimliği</Text>
             <TextInput style={s.input} value={voiceId} onChangeText={setVoiceId} autoCapitalize="none" autoCorrect={false} />
             <Stepper label="Konuşma hızı" value={rate} min={0.8} max={1.4} step={0.05} fmt={(v) => v.toFixed(2)} onChange={setRate} />

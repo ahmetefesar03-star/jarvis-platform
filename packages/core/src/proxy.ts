@@ -85,11 +85,11 @@ export class ProxyClient {
   }
 
   /** Metni sese çevirir (ElevenLabs, sunucu üzerinden). Dönen cevabın gövdesi mp3 akışıdır. */
-  async tts(text: string, voiceId: string, signal?: AbortSignal): Promise<Response> {
+  async tts(text: string, voiceId: string, signal?: AbortSignal, provider: 'elevenlabs' | 'azure' = 'elevenlabs'): Promise<Response> {
     return this.send('/v1/tts', {
       method: 'POST',
       headers: await this.headers({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ text, voiceId }),
+      body: JSON.stringify({ text, voiceId, provider }),
       signal: signal ?? null,
     });
   }

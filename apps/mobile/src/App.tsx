@@ -29,7 +29,7 @@ const assistant = new Assistant();
 let current: Settings = { ...DEFAULT_SETTINGS, skills: {} };
 const speaker = new Speaker(
   createPlaybackIO(async (text, signal) => {
-    const r = await (await assistant.proxy()).tts(text, current.voiceId, signal);
+    const r = await (await assistant.proxy()).tts(text, current.voiceId, signal, current.voiceProvider);
     return new Uint8Array(await r.arrayBuffer());
   }),
   (e) => console.warn('ses', e),

@@ -43,7 +43,7 @@ async function route(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
   const p = url.pathname;
   if (p === '/health' && req.method === 'GET') {
-    return json(200, { ok: true, chat: Boolean(env.ABACUS_KEY || env.GROQ_KEY), tts: Boolean(env.ELEVENLABS_KEY), stt: Boolean(env.GROQ_KEY || env.ELEVENLABS_KEY), google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) });
+    return json(200, { ok: true, chat: Boolean(env.ABACUS_KEY || env.GROQ_KEY), tts: Boolean(env.ELEVENLABS_KEY || (env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION)), stt: Boolean(env.GROQ_KEY || env.ELEVENLABS_KEY), google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) });
   }
   if (p === '/v1/devices' && req.method === 'POST') return pairDevice(req, env);
   // Google'ın tarayıcıyı geri yönlendirdiği adres: cihaz jetonu yok, tek kullanımlık "state" ile doğrulanır.
@@ -154,27 +154,76 @@ async function chat(req: Request, env: Env): Promise<Response> {
 }
 
 // ---------- Ses: metinden sese ----------
+// Sıra: istenen kaynak (ElevenLabs ya da Azure "Ahmet"), olmazsa diğeri. ElevenLabs kredisi bitince bir süre doğrudan Azure'a gidilir.
+let xiOutUntil = 0;
+export function _resetTts() { xiOutUntil = 0; }
+
 async function tts(req: Request, env: Env): Promise<Response> {
-  if (!env.ELEVENLABS_KEY) return fail(503, 'Sunucuda ElevenLabs anahtarı ayarlı değil.');
+  const hasXi = Boolean(env.ELEVENLABS_KEY), hasAz = Boolean(env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION);
+  if (!hasXi && !hasAz) return fail(503, 'Sunucuda seslendirme anahtarı ayarlı değil (ElevenLabs ya da Azure).');
   const body = await readJson(req, 16_000);
   if (!body) return fail(400, 'Geçersiz istek.');
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   if (!text) return fail(400, 'Metin boş.');
   if (text.length > MAX_TTS_CHARS) return fail(413, `Metin en fazla ${MAX_TTS_CHARS} karakter olabilir.`);
   const voice = typeof body.voiceId === 'string' && /^[A-Za-z0-9]{10,40}$/.test(body.voiceId) ? body.voiceId : 'tILIOdKERNNbBHVEXk7I';
+  const order: ('xi' | 'az')[] = body.provider === 'azure' ? ['az', 'xi'] : ['xi', 'az'];
+  let err = { status: 502, msg: 'Seslendirme yapılamadı.' };
+  for (const p of order) {
+    if (p === 'xi') {
+      if (!hasXi || (Date.now() < xiOutUntil && hasAz)) continue;
+      const r = await elevenTts(env, text, voice);
+      if (r.ok) return r.res;
+      if (r.quota) xiOutUntil = Date.now() + 15 * 60_000;
+      err = r.quota ? { status: 429, msg: 'ElevenLabs kredisi bitti (aylık kota); seslendirme yapılamıyor.' } : { status: 502, msg: r.msg };
+    } else {
+      if (!hasAz) continue;
+      const r = await azureTts(env, text);
+      if (r.ok) return r.res;
+      err = { status: r.quota ? 429 : 502, msg: r.msg };
+    }
+  }
+  return fail(err.status, err.msg);
+}
+
+type TtsTry = { ok: true; res: Response } | { ok: false; quota: boolean; msg: string };
+const audioRes = (body: ReadableStream | null, provider: string) =>
+  new Response(body, { status: 200, headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Jarvis-Voice': provider } });
+
+async function elevenTts(env: Env, text: string, voice: string): Promise<TtsTry> {
   const base = env.ELEVENLABS_URL || 'https://api.elevenlabs.io';
   const up = await fetch(`${base}/v1/text-to-speech/${voice}/stream?output_format=mp3_44100_128`, {
     method: 'POST',
-    headers: { 'xi-api-key': env.ELEVENLABS_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+    headers: { 'xi-api-key': env.ELEVENLABS_KEY!, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
     body: JSON.stringify({ text, model_id: env.TTS_MODEL || 'eleven_flash_v2_5' }),
   }).catch(() => null);
-  if (!up) return fail(502, 'ElevenLabs sunucusuna ulaşılamadı.');
-  if (!up.ok || !up.body) {
-    const t = await up.text().catch(() => '');
-    if (/quota|credits|limit/i.test(t) || up.status === 429) return fail(429, 'ElevenLabs kredisi bitti (aylık kota); seslendirme yapılamıyor.');
-    return fail(502, `ElevenLabs hata verdi (${up.status}).`);
-  }
-  return new Response(up.body, { status: 200, headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' } });
+  if (!up) return { ok: false, quota: false, msg: 'ElevenLabs sunucusuna ulaşılamadı.' };
+  if (up.ok && up.body) return { ok: true, res: audioRes(up.body, 'elevenlabs') };
+  const t = await up.text().catch(() => '');
+  const quota = up.status === 429 || /quota|credits/i.test(t);
+  return { ok: false, quota, msg: `ElevenLabs hata verdi (${up.status}).` };
+}
+
+const xmlEsc = (s: string) => s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c]!);
+
+/** Azure Speech (ücretsiz katman: ayda 500.000 karakter). Varsayılan ses: tr-TR-AhmetNeural (erkek). */
+async function azureTts(env: Env, text: string): Promise<TtsTry> {
+  const region = env.AZURE_SPEECH_REGION!.toLowerCase();
+  if (!/^[a-z0-9]{3,30}$/.test(region)) return { ok: false, quota: false, msg: 'AZURE_SPEECH_REGION geçersiz (ör. westeurope).' };
+  const voice = env.AZURE_VOICE && /^[a-z]{2}-[A-Z]{2}-[A-Za-z0-9]+Neural$/.test(env.AZURE_VOICE) ? env.AZURE_VOICE : 'tr-TR-AhmetNeural';
+  const ssml = `<speak version="1.0" xml:lang="${voice.slice(0, 5)}"><voice name="${voice}">${xmlEsc(text)}</voice></speak>`;
+  const url = env.AZURE_TTS_URL || `https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`;
+  const up = await fetch(url, {
+    method: 'POST',
+    headers: { 'Ocp-Apim-Subscription-Key': env.AZURE_SPEECH_KEY!, 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'audio-24khz-96kbitrate-mono-mp3', 'User-Agent': 'jarvis-proxy' },
+    body: ssml,
+  }).catch(() => null);
+  if (!up) return { ok: false, quota: false, msg: 'Azure ses sunucusuna ulaşılamadı.' };
+  if (up.ok && up.body) return { ok: true, res: audioRes(up.body, 'azure') };
+  console.error(`Azure TTS: ${up.status}`);
+  if (up.status === 401 || up.status === 403) return { ok: false, quota: false, msg: 'Azure ses anahtarı ya da bölgesi yanlış (AZURE_SPEECH_KEY / AZURE_SPEECH_REGION).' };
+  if (up.status === 429) return { ok: false, quota: true, msg: 'Azure ücretsiz ses kotası doldu.' };
+  return { ok: false, quota: false, msg: `Azure ses hata verdi (${up.status}).` };
 }
 
 // ---------- Ses: konuşmadan metne ----------

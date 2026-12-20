@@ -134,7 +134,7 @@ function registerIpc() {
   handle('ses', async (a: { text?: string }) => {
     const text = String(a?.text ?? '').trim().slice(0, 2500);
     if (!text) return { error: 'boş' };
-    const r = await assistant.proxy().tts(text, store.settings.voiceId, assistant.stop.signal);
+    const r = await assistant.proxy().tts(text, store.settings.voiceId, assistant.stop.signal, store.settings.voiceProvider);
     return { audio: new Uint8Array(await r.arrayBuffer()) };
   });
   handle('yaziya-cevir', async (a: { audio?: Uint8Array; mime?: string }) => {

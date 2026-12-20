@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index.js';
 import { _resetLimits } from '../src/limits.js';
+import { _resetTts } from '../src/index.js';
 import type { Env, KV } from '../src/env.js';
 import { ProxyClient, readSse } from '../../../packages/core/src/index.js';
 
@@ -17,6 +18,7 @@ const realFetch = globalThis.fetch;
 
 beforeEach(() => {
   _resetLimits();
+  _resetTts();
   env = { DEVICES: memKV(), PAIRING_CODE: CODE, ABACUS_KEY: 'test-abacus', GROQ_KEY: 'test-groq', ELEVENLABS_KEY: 'test-xi' };
   upstream = [];
   respond = () => new Response('yok', { status: 500 });
@@ -111,6 +113,41 @@ describe('ses', () => {
     expect(new Uint8Array(await r.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
     expect((upstream[0]!.init.headers as Record<string, string>)['xi-api-key']).toBe('test-xi');
     expect((await call('/v1/tts', { method: 'POST', headers: auth(t), json: { text: 'a'.repeat(3000) } })).status).toBe(413);
+  });
+  it('TTS: ElevenLabs kredisi bitince Azure "Ahmet" sesine geçer, sonra bir süre doğrudan Azure\'a gider', async () => {
+    env.AZURE_SPEECH_KEY = 'az-test'; env.AZURE_SPEECH_REGION = 'westeurope';
+    respond = (url) => (url.includes('elevenlabs') ? Response.json({ detail: { code: 'quota_exceeded' } }, { status: 401 }) : new Response(new Uint8Array([9, 9]), { headers: { 'Content-Type': 'audio/mpeg' } }));
+    const t = await pair();
+    const say = (json: unknown) => call('/v1/tts', { method: 'POST', headers: auth(t), json });
+    const r = await say({ text: 'Merhaba <efendim> & hoş geldiniz' });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('X-Jarvis-Voice')).toBe('azure');
+    const az = upstream.find((u) => u.url.includes('tts.speech.microsoft.com'))!;
+    expect(az.url).toBe('https://westeurope.tts.speech.microsoft.com/cognitiveservices/v1');
+    expect(az.init.body).toBe('<speak version="1.0" xml:lang="tr-TR"><voice name="tr-TR-AhmetNeural">Merhaba &lt;efendim&gt; &amp; hoş geldiniz</voice></speak>');
+    expect((az.init.headers as Record<string, string>)['Ocp-Apim-Subscription-Key']).toBe('az-test');
+    upstream = [];
+    await say({ text: 'ikinci' });
+    expect(upstream.map((u) => new URL(u.url).hostname)).toEqual(['westeurope.tts.speech.microsoft.com']);
+  });
+  it('TTS: "Ahmet" seçiliyse önce Azure; Azure yoksa ElevenLabs; ikisi de yoksa anlaşılır hata', async () => {
+    env.AZURE_SPEECH_KEY = 'az-test'; env.AZURE_SPEECH_REGION = 'westeurope';
+    respond = () => new Response(new Uint8Array([1]), { headers: { 'Content-Type': 'audio/mpeg' } });
+    const t = await pair();
+    const r = await call('/v1/tts', { method: 'POST', headers: auth(t), json: { text: 'a', provider: 'azure' } });
+    expect(r.headers.get('X-Jarvis-Voice')).toBe('azure');
+    expect(upstream).toHaveLength(1);
+    delete env.AZURE_SPEECH_KEY;
+    expect((await call('/v1/tts', { method: 'POST', headers: auth(t), json: { text: 'a', provider: 'azure' } })).headers.get('X-Jarvis-Voice')).toBe('elevenlabs');
+    delete env.ELEVENLABS_KEY;
+    const e = await call('/v1/tts', { method: 'POST', headers: auth(t), json: { text: 'a' } });
+    expect(e.status).toBe(503);
+  });
+  it('TTS: Azure anahtarı yanlışsa ne yapılacağını söyler', async () => {
+    env.AZURE_SPEECH_KEY = 'yanlis'; env.AZURE_SPEECH_REGION = 'westeurope'; delete env.ELEVENLABS_KEY;
+    respond = () => new Response('', { status: 401 });
+    const t = await pair();
+    expect((await (await call('/v1/tts', { method: 'POST', headers: auth(t), json: { text: 'a' } })).json()).error).toMatch(/AZURE_SPEECH_KEY/);
   });
   it('STT Groq\'a gider, olmazsa ElevenLabs\'e', async () => {
     respond = (url) => (url.includes('groq') ? new Response('', { status: 429 }) : Response.json({ text: ' merhaba jarvis ' }));

@@ -129,6 +129,28 @@ Gerekenler: ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-
 
 **Ücretsiz katman:** Günde 100.000 istek; kişisel kullanım için fazlasıyla yeterli. Yapay zekâ ve ElevenLabs ücretleri kendi hesaplarından düşer.
 
+## Ücretsiz erkek ses: Azure "Ahmet" (isteğe bağlı, ~10 dakika)
+
+ElevenLabs'in ücretsiz kredisi (ayda 10.000 karakter) çabuk biter. Azure Speech'in ücretsiz katmanı ayda **500.000 karakter** veriyor ve doğal bir Türkçe erkek sesi var (`tr-TR-AhmetNeural`). Sunucu, ElevenLabs bitince ya da hata verince kendiliğinden bu sese geçer. Ayarlar → Ses → **Ahmet (Azure)** seçilirse her zaman bu ses kullanılır.
+
+1. [azure.microsoft.com/free](https://azure.microsoft.com/free) ile ücretsiz Azure hesabı aç. Kart doğrulaması istenir; ücretsiz katmanda para çekilmez.
+2. [portal.azure.com](https://portal.azure.com) → **Kaynak oluştur** → "Speech" ara → **Speech service** (Konuşma hizmeti) → Oluştur:
+   - Kaynak grubu: yeni, ör. `jarvis`
+   - Bölge: **West Europe**
+   - Ad: ör. `jarvis-ses`
+   - Fiyatlandırma katmanı: **Free F0**
+3. Kaynak açılınca **Keys and Endpoint** (Anahtarlar ve Uç Nokta) → **KEY 1**'i kopyala. Aynı sayfadaki **Location/Region** değeri `westeurope` olmalı.
+4. Sunucuya gir. Her komut değeri sorar; birincisine anahtarı, ikincisine `westeurope` yaz:
+
+   ```bash
+   npx wrangler secret put AZURE_SPEECH_KEY
+   ```
+   ```bash
+   npx wrangler secret put AZURE_SPEECH_REGION
+   ```
+
+Başka bir ses için `wrangler.toml` `[vars]` altına `AZURE_VOICE = "tr-TR-EmelNeural"` (kadın) gibi bir satır eklenebilir.
+
 ## Google hesabını bağlamak (takvim, görevler, Gmail — ücretsiz, ~15 dakika)
 
 Google'a bağlantıyı sunucu yapar; uygulamalarda Google şifresi, istemci sırrı ya da jeton bulunmaz.

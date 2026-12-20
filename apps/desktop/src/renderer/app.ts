@@ -248,6 +248,7 @@ function renderSettings() {
   if (durum.proxyUrl) urlInput.value = durum.proxyUrl; // başarısız denemede yazılan adres silinmesin
   $('unpair-btn').hidden = !durum.paired;
   $<HTMLInputElement>('voice-id').value = s.voiceId;
+  $<HTMLSelectElement>('voice-provider').value = s.voiceProvider ?? 'elevenlabs';
   $<HTMLSelectElement>('wake-method').value = s.wakeMethod;
   $<HTMLInputElement>('sens').value = String(s.clapSensitivity);
   $('sens-val').textContent = String(s.clapSensitivity);
@@ -302,6 +303,7 @@ $('settings-save').addEventListener('click', async () => {
   if (fullAccess && !durum.settings.fullAccess && !window.confirm('Tam yetki açılsın mı? Onay gerektiren işler (komut çalıştırma, silme vb.) sormadan yapılacak.')) return;
   const r = await api.ayarKaydet({
     voiceId: $<HTMLInputElement>('voice-id').value.trim(),
+    voiceProvider: $<HTMLSelectElement>('voice-provider').value,
     wakeMethod: $<HTMLSelectElement>('wake-method').value,
     clapSensitivity: Number($<HTMLInputElement>('sens').value),
     speechRate: Number($<HTMLInputElement>('rate').value),
