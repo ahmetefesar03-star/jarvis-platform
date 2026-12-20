@@ -23,6 +23,8 @@ export interface Env {
   VISION_MODEL?: string;
   GROQ_MODEL?: string;
   STT_MODEL?: string;
+  /** ElevenLabs konuşma tanıma modeli (boşsa scribe_v1, olmazsa scribe_v2). */
+  STT_XI_MODEL?: string;
   TTS_MODEL?: string;
   ALLOWED_ORIGINS?: string;
   /** Sunucunun herkese açık adresi (Google yönlendirme adresi için); boşsa isteğin adresi kullanılır. */

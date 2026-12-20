@@ -119,6 +119,21 @@ describe('ses', () => {
     expect(await r.json()).toEqual({ text: 'merhaba jarvis', provider: 'elevenlabs' });
     expect((await call('/v1/stt', { method: 'POST', headers: { ...auth(t), 'Content-Type': 'text/html' }, body: 'x' })).status).toBe(415);
   });
+  it('STT: ElevenLabs model adı reddedilirse diğer modeli dener; izin yoksa ne yapılacağını söyler', async () => {
+    delete env.GROQ_KEY;
+    const t = await pair();
+    const stt = () => call('/v1/stt', { method: 'POST', headers: { ...auth(t), 'Content-Type': 'audio/webm' }, body: new Uint8Array([1, 2, 3]) });
+    const models: string[] = [];
+    respond = (_u, init) => { const m = String((init.body as FormData).get('model_id')); models.push(m); return m === 'scribe_v2' ? Response.json({ text: 'tamam' }) : Response.json({ detail: { status: 'invalid_model' } }, { status: 422 }); };
+    expect(await (await stt()).json()).toEqual({ text: 'tamam', provider: 'elevenlabs' });
+    expect(models).toEqual(['scribe_v1', 'scribe_v2']);
+    respond = () => Response.json({ detail: { status: 'missing_permissions', message: 'The API key you used is missing the permission speech_to_text' } }, { status: 401 });
+    const r = await stt();
+    expect(r.status).toBe(502);
+    expect((await r.json()).error).toMatch(/Speech to Text" izni kapalı/);
+    respond = () => new Response('server', { status: 500 });
+    expect((await (await stt()).json()).error).toBe('Konuşma tanınamadı: ElevenLabs hata verdi (500).');
+  });
 });
 
 describe('CORS', () => {

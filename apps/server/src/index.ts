@@ -201,16 +201,31 @@ async function stt(req: Request, env: Env): Promise<Response> {
     }
   }
   if (env.ELEVENLABS_KEY) {
-    const fd = new FormData();
-    fd.append('file', file);
-    fd.append('model_id', 'scribe_v1');
-    fd.append('language_code', 'tur');
-    const up = await fetch((env.ELEVENLABS_URL || 'https://api.elevenlabs.io') + '/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': env.ELEVENLABS_KEY }, body: fd }).catch(() => null);
-    if (up && up.ok) {
-      const j = (await up.json().catch(() => ({}))) as { text?: string };
-      return json(200, { text: String(j.text ?? '').trim(), provider: 'elevenlabs' });
+    // Model adı değişebilir: önce ayarlanan (STT_XI_MODEL), sonra bilinen adlar denenir.
+    const models = [...new Set([env.STT_XI_MODEL, 'scribe_v1', 'scribe_v2'].filter((m): m is string => Boolean(m)))];
+    let lastStatus = 0;
+    for (const model of models) {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('model_id', model);
+      fd.append('language_code', 'tur');
+      const up = await fetch((env.ELEVENLABS_URL || 'https://api.elevenlabs.io') + '/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': env.ELEVENLABS_KEY }, body: fd }).catch(() => null);
+      if (up && up.ok) {
+        const j = (await up.json().catch(() => ({}))) as { text?: string };
+        return json(200, { text: String(j.text ?? '').trim(), provider: 'elevenlabs' });
+      }
+      lastStatus = up ? up.status : 0;
+      const detail = up ? (await up.text().catch(() => '')).slice(0, 300) : '';
+      console.error(`ElevenLabs STT ${model}: ${lastStatus} ${detail.replace(/[^\x20-\x7E]/g, ' ')}`); // ses/metin değil, yalnızca hata
+      if (lastStatus === 401 || lastStatus === 403) {
+        return fail(502, /permission|missing_permissions|speech_to_text/i.test(detail)
+          ? 'ElevenLabs anahtarında "Speech to Text" izni kapalı. ElevenLabs → API Keys → anahtarı düzenleyip bu izni açın.'
+          : `ElevenLabs anahtarı reddedildi (${lastStatus}). Anahtarı ve izinlerini kontrol edin.`);
+      }
+      if (lastStatus === 429 || /quota|credits/i.test(detail)) return fail(429, 'ElevenLabs konuşma tanıma kotası doldu.');
+      if (!(lastStatus === 400 || lastStatus === 404 || lastStatus === 422)) break; // model sorunu değilse diğer modeli denemenin anlamı yok
     }
-    if (up && up.status === 429) return fail(429, 'Konuşma tanıma sınırı doldu.');
+    return fail(502, `Konuşma tanınamadı: ElevenLabs hata verdi (${lastStatus || 'bağlantı yok'}).`);
   }
   return fail(env.GROQ_KEY || env.ELEVENLABS_KEY ? 502 : 503, env.GROQ_KEY || env.ELEVENLABS_KEY ? 'Konuşma tanınamadı (sağlayıcı hata verdi).' : 'Sunucuda konuşma tanıma anahtarı ayarlı değil.');
 }
