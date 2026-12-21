@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index.js';
 import { _resetLimits } from '../src/limits.js';
-import { _resetTts, dropHallucination } from '../src/index.js';
+import { _resetChat, _resetTts, dropHallucination } from '../src/index.js';
 import type { Env, KV } from '../src/env.js';
 import { ProxyClient, readSse } from '../../../packages/core/src/index.js';
 
@@ -19,6 +19,7 @@ const realFetch = globalThis.fetch;
 beforeEach(() => {
   _resetLimits();
   _resetTts();
+  _resetChat();
   env = { DEVICES: memKV(), PAIRING_CODE: CODE, ABACUS_KEY: 'test-abacus', GROQ_KEY: 'test-groq', ELEVENLABS_KEY: 'test-xi' };
   upstream = [];
   respond = () => new Response('yok', { status: 500 });
@@ -106,6 +107,34 @@ describe('sohbet', () => {
     expect(r.headers.get('X-Jarvis-Provider')).toBe('gemini');
     expect(models).toEqual(['routellm.abacus.ai:gpt-4.1', 'generativelanguage.googleapis.com:gemini-flash-latest', 'generativelanguage.googleapis.com:gemini-2.5-flash']);
     expect((upstream.at(-1)!.init.headers as Record<string, string>).Authorization).toBe('Bearer gem-test');
+  });
+  it('bozuk sağlayıcıyı ve olmayan modeli bir sonraki soruda hiç denemez; Gemini\'ye kısa düşünme ister', async () => {
+    env.GEMINI_KEY = 'gem-test';
+    const seen: string[] = [];
+    respond = (url, init) => {
+      const b = JSON.parse(String(init.body)); seen.push(`${new URL(url).hostname.split('.')[0]}:${b.model}:${b.reasoning_effort ?? '-'}`);
+      if (url.includes('abacus')) return new Response('{"error":"Insufficient credits"}', { status: 402 });
+      if (b.model === 'gemini-flash-latest') return new Response('{"error":{"message":"model not found"}}', { status: 404 });
+      return sseBody('Tamam');
+    };
+    const t = await pair();
+    const ask = () => call('/v1/chat', { method: 'POST', headers: auth(t), json: { messages: [{ role: 'user', content: 'selam' }] } });
+    expect((await ask()).headers.get('X-Jarvis-Provider')).toBe('gemini');
+    seen.length = 0;
+    expect((await ask()).headers.get('X-Jarvis-Provider')).toBe('gemini');
+    expect(seen).toEqual(['generativelanguage:gemini-2.5-flash:low']);
+  });
+  it('düşünme ayarı desteklenmezse onsuz yeniden dener', async () => {
+    env.ABACUS_KEY = undefined; env.GEMINI_KEY = 'gem-test';
+    const efforts: unknown[] = [];
+    respond = (_u, init) => {
+      const b = JSON.parse(String(init.body)); efforts.push(b.reasoning_effort);
+      return b.reasoning_effort ? new Response('{"error":{"message":"Invalid reasoning_effort"}}', { status: 400 }) : sseBody('Tamam');
+    };
+    const t = await pair();
+    const r = await call('/v1/chat', { method: 'POST', headers: auth(t), json: { messages: [{ role: 'user', content: 'a' }] } });
+    expect(r.status).toBe(200);
+    expect(efforts).toEqual(['low', undefined]);
   });
   it('hepsi başarısızsa her sağlayıcının nedenini söyler', async () => {
     respond = (url) => (url.includes('abacus') ? new Response('', { status: 401 }) : new Response('{"error":"model_not_found"}', { status: 404 }));

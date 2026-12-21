@@ -117,6 +117,12 @@ async function readJson(req: Request, max: number): Promise<Record<string, unkno
 }
 
 // ---------- Sohbet ----------
+const chatDownUntil = new Map<string, number>();
+const goodModel = new Map<string, string>();
+const badModelUntil = new Map<string, number>();
+const noEffort = new Set<string>();
+const REASONING: Record<string, string> = { gemini: 'low', groq: 'low' };
+export function _resetChat() { chatDownUntil.clear(); goodModel.clear(); badModelUntil.clear(); noEffort.clear(); }
 const ROLES = new Set(['system', 'user', 'assistant', 'tool']);
 
 async function chat(req: Request, env: Env): Promise<Response> {
@@ -136,29 +142,47 @@ async function chat(req: Request, env: Env): Promise<Response> {
   ];
   if (!vision) providers.push({ name: 'groq', url: (env.GROQ_URL || 'https://api.groq.com/openai/v1') + '/chat/completions', key: env.GROQ_KEY, models: uniq([env.GROQ_MODEL, 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile']) });
 
+  // Hız: bozuk sağlayıcı 10 dk hiç denenmez (her soruda boşuna beklemesin); çalışan model önce denenir, olmayan model atlanır.
+  const now = Date.now();
+  const order = [...providers.filter((p) => !(chatDownUntil.get(p.name)! > now)), ...providers.filter((p) => chatDownUntil.get(p.name)! > now)];
   const problems: string[] = [];
   let quota = false, anyKey = false;
-  for (const p of providers) {
+  for (const p of order) {
     if (!p.key) continue;
     anyKey = true;
-    for (const model of p.models) {
-      const up = await fetch(p.url, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${p.key}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-        body: JSON.stringify({ model, messages, tools, stream: true, temperature: 0.6 }),
-      }).catch(() => null);
+    const good = goodModel.get(p.name);
+    const models = uniq([good && p.models.includes(good) ? good : undefined, ...p.models.filter((m) => !(badModelUntil.get(`${p.name}:${m}`)! > now))]);
+    for (const model of models) {
+      // Düşünen modellerde (Gemini, gpt-oss) uzun "düşünme" ilk sesi geciktirir: kısa düşünme iste. Desteklenmezse onsuz denenir.
+      let effort = REASONING[p.name] && (p.name !== 'groq' || model.startsWith('openai/')) && !noEffort.has(`${p.name}:${model}`) ? REASONING[p.name] : undefined;
+      let up: Response | null = null;
+      for (;;) {
+        up = await fetch(p.url, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${p.key}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+          body: JSON.stringify({ model, messages, tools, stream: true, temperature: 0.6, ...(effort ? { reasoning_effort: effort } : {}) }),
+        }).catch(() => null);
+        if (effort && up && (up.status === 400 || up.status === 422)) {
+          const d = await up.clone().text().catch(() => '');
+          if (/reasoning|thinking/i.test(d)) { noEffort.add(`${p.name}:${model}`); effort = undefined; continue; }
+        }
+        break;
+      }
       if (up && up.ok && up.body) {
+        goodModel.set(p.name, model);
+        chatDownUntil.delete(p.name);
         return new Response(up.body, { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Jarvis-Provider': p.name } });
       }
       const st = up ? up.status : 0;
       const detail = up ? (await up.text().catch(() => '')).slice(0, 300) : '';
       console.error(`sohbet ${p.name} ${model}: ${st} ${detail.replace(/[^\x20-\x7E]/g, ' ')}`); // sağlayıcının hata metni; konuşma içeriği değil
       const modelProblem = st === 404 || ((st === 400 || st === 422) && /model/i.test(detail));
-      if (modelProblem) { problems.push(`${p.name}: "${model}" modeli yok`); continue; }
+      if (modelProblem) { badModelUntil.set(`${p.name}:${model}`, now + 60 * 60_000); problems.push(`${p.name}: "${model}" modeli yok`); continue; }
       if (st === 401 || st === 403) problems.push(`${p.name}: anahtar geçersiz (${st})`);
       else if (st === 429 || st === 402 || /quota|credit|exceeded/i.test(detail)) { quota = true; problems.push(`${p.name}: kota/kredi doldu`); }
       else if (st === 400) return fail(400, `${p.name} isteği reddetti (400).`); // isteğin kendisi hatalı: başka sağlayıcı da reddeder
       else problems.push(`${p.name}: ${st ? `hata ${st}` : 'ulaşılamadı'}`);
+      chatDownUntil.set(p.name, now + 10 * 60_000);
       break; // bu sağlayıcıdaki diğer modelleri denemenin anlamı yok
     }
   }
