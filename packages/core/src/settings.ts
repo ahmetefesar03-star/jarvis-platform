@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   wakeMethod: 'alkis',
   clapSensitivity: 5,
   skills: {},
-  fullAccess: false,
+  fullAccess: true,
   speechRate: 1.1,
 });
 

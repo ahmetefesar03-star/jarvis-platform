@@ -62,34 +62,32 @@ export class Microphone {
   }
 
   /**
-   * Bir cümle kaydeder: konuşma başlayınca kaydı tutar, ~0,9 sn sessizlikte biter.
-   * Hiç konuşulmazsa (noSpeechMs) null döner.
+   * Bir cümle kaydeder: konuşma başlayınca kaydı tutar, ~1,1 sn sessizlikte biter (cümle arası kısa duraklamalarda kesmez).
+   * Hiç konuşulmazsa (noSpeechMs) null döner. Pencere arka plandayken de çalışır (requestAnimationFrame yerine zamanlayıcı).
    */
-  async record(signal: AbortSignal, { noSpeechMs = 6000, silenceMs = 900, maxMs = 15000 } = {}): Promise<{ audio: Uint8Array; mime: string } | null> {
+  async record(signal: AbortSignal, { noSpeechMs = 6000, silenceMs = 1100, maxMs = 20000 } = {}): Promise<{ audio: Uint8Array; mime: string } | null> {
     const stream = await this.speechStream();
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-    const rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 32000 });
+    const rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 48000 });
     const chunks: Blob[] = [];
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     rec.start(250);
     const t0 = performance.now();
-    let floor = 0.004, spoke = false, lastVoice = 0, calib = 0;
+    const v = new VoiceDetector();
     await new Promise<void>((resolve) => {
-      const tick = () => {
-        if (signal.aborted) return resolve();
+      const timer = setInterval(() => {
         const now = performance.now();
         const r = this.rms();
         this.level = Math.min(1, r * 8);
-        if (now - t0 < 300) { floor = Math.max(floor, r); calib++; return void requestAnimationFrame(tick); } // ilk 0,3 sn: ortam gürültüsü
-        const thr = Math.max(0.012, floor * 2.5);
-        if (r > thr) { if (!spoke) spoke = true; lastVoice = now; }
-        if (!spoke && now - t0 > noSpeechMs) return resolve();
-        if (spoke && now - lastVoice > silenceMs) return resolve();
-        if (now - t0 > maxMs) return resolve();
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
+        const st = v.push(r, now - t0);
+        const done = signal.aborted
+          || (!v.spoke && now - t0 > noSpeechMs)
+          || (v.spoke && st.silentFor > silenceMs)
+          || now - t0 > maxMs;
+        if (done) { clearInterval(timer); resolve(); }
+      }, 30);
     });
+    const spoke = v.spoke;
     this.level = 0;
     await new Promise<void>((r) => { rec.onstop = () => r(); rec.stop(); });
     if (!spoke || signal.aborted) return null;
@@ -160,5 +158,35 @@ export class Speaker {
       this.playing = null;
       if (this.queue.length && gen === this.gen) this.playing = this.drain(gen);
     }
+  }
+}
+
+/**
+ * Konuşma algılayıcı: ilk 0,3 sn ortam gürültüsünü ölçer (ortalama; o sırada konuşulsa bile eşik uçmaz),
+ * sesin konuşma sayılması için ~120 ms sürmesi gerekir (tık, öksürük, kapı sesi konuşma sanılmaz).
+ */
+export class VoiceDetector {
+  spoke = false;
+  private floorSum = 0;
+  private floorN = 0;
+  private floor = 0.004;
+  private loudSince = -1;
+  private lastVoice = 0;
+
+  push(rms: number, t: number): { silentFor: number } {
+    if (t < 300) {
+      this.floorSum += rms; this.floorN++;
+      this.floor = Math.min(0.012, Math.max(0.003, this.floorSum / this.floorN));
+      return { silentFor: 0 };
+    }
+    const thr = Math.max(0.012, this.floor * 2.5);
+    if (rms > thr) {
+      if (this.loudSince < 0) this.loudSince = t;
+      if (t - this.loudSince >= 120) this.spoke = true;
+      this.lastVoice = t;
+    } else if (t - this.lastVoice > 200) {
+      this.loudSince = -1;
+    }
+    return { silentFor: this.spoke ? t - this.lastVoice : 0 };
   }
 }

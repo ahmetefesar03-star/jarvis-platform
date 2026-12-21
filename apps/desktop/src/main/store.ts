@@ -20,7 +20,7 @@ function writeJson(file: string, value: unknown) {
   renameSync(tmp, file);
 }
 
-interface Config { proxyUrl?: string; settings?: unknown; phones?: PeerLink[] }
+interface Config { proxyUrl?: string; settings?: unknown; phones?: PeerLink[]; tamYetkiV1?: boolean }
 
 export class Store {
   private readonly cfgFile = join(dataDir(), 'ayarlar.json');
@@ -29,7 +29,16 @@ export class Store {
   get proxyUrl(): string { return readJson<Config>(this.cfgFile, {}).proxyUrl || ''; }
   set proxyUrl(v: string) { writeJson(this.cfgFile, { ...readJson<Config>(this.cfgFile, {}), proxyUrl: v }); }
 
-  get settings(): Settings { return parseSettings(readJson<Config>(this.cfgFile, {}).settings); }
+  get settings(): Settings {
+    const c = readJson<Config>(this.cfgFile, {});
+    // Kullanıcı tam yetki istedi: eski kayıtlarda bir kez açılır; sonra Ayarlar'dan kapatırsa kapalı kalır.
+    if (!c.tamYetkiV1 && c.settings && typeof c.settings === 'object') {
+      const s = parseSettings({ ...(c.settings as object), fullAccess: true });
+      writeJson(this.cfgFile, { ...c, settings: s, tamYetkiV1: true });
+      return s;
+    }
+    return parseSettings(c.settings);
+  }
   saveSettings(input: unknown): Settings {
     const s = parseSettings(input);
     writeJson(this.cfgFile, { ...readJson<Config>(this.cfgFile, {}), settings: s });

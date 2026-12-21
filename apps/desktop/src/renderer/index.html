@@ -8,30 +8,101 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-state="uyku">
-  <header class="top">
-    <span class="brand">JARVIS</span>
-    <span id="status" class="status">Uykuda</span>
-    <span class="spacer"></span>
-    <button id="btn-history" class="link" type="button">GEÇMİŞ</button>
-    <button id="btn-settings" class="link" type="button">AYARLAR</button>
+  <canvas id="orb" aria-hidden="true"></canvas>
+
+  <!-- Üst şerit (eski JARVIS düzeni) -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">JARVIS</span>
+      <span id="status" class="status" role="status" aria-live="polite">Uykuda</span>
+    </div>
+    <nav class="indicators" aria-label="Durum">
+      <span id="ind-mic" class="ind"><i class="dot"></i>MİKROFON <b>BEKLİYOR</b></span>
+      <span id="ind-voice" class="ind"><i class="dot"></i>SES <b>—</b></span>
+      <span id="ind-brain" class="ind"><i class="dot"></i>BEYİN <b>—</b></span>
+      <button id="btn-history" class="ind ind-btn" type="button">GEÇMİŞ</button>
+      <button id="btn-settings" class="ind ind-btn" type="button">AYARLAR</button>
+      <span id="top-time" class="top-time">--:--</span>
+    </nav>
   </header>
 
-  <main class="stage">
-    <canvas id="orb" aria-hidden="true"></canvas>
-    <div class="captions" aria-live="polite">
-      <p id="you" class="you"></p>
-      <p id="bot" class="bot"></p>
-    </div>
-    <p id="notice" class="notice" hidden></p>
-  </main>
+  <!-- Sol sütun: zaman, sistem, zamanlayıcı -->
+  <aside class="col col-left" aria-label="Zaman ve sistem">
+    <section class="blk blk-clock">
+      <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" class="ring-track"/><circle id="clock-arc" cx="60" cy="60" r="52" class="ring-arc ring-arc-warm"/></svg>
+      <div id="hud-time" class="ring-text">--:--</div>
+    </section>
+    <div class="lbl">ZAMAN</div>
+    <div id="hud-date" class="sub"></div>
 
-  <footer class="bar">
-    <button id="btn-talk" class="talk" type="button" title="Konuş (Boşluk)">● KONUŞ</button>
+    <section class="blk blk-sys">
+      <div class="mini-ring">
+        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" class="ring-track"/><circle id="sys-cpu-arc" cx="60" cy="60" r="50" class="ring-arc"/></svg>
+        <div class="mini-val"><span id="sys-cpu">–</span><small>CPU %</small></div>
+      </div>
+      <dl class="kv">
+        <div class="lbl">SİSTEM</div>
+        <div><dt>RAM</dt><dd id="sys-ram">–</dd></div>
+        <div><dt>DİSK</dt><dd id="sys-disk">–</dd></div>
+      </dl>
+    </section>
+    <div id="sys-os" class="sub"></div>
+
+    <section id="timer-ring" class="blk blk-timer" role="button" tabindex="0" title="Tıklayın: zamanlayıcıyı iptal et / kronometreyi durdur">
+      <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" class="ring-track"/><circle id="timer-arc" cx="60" cy="60" r="52" class="ring-arc"/></svg>
+      <div class="ring-text ring-text-timer"><span id="timer-main">--:--</span><small id="timer-label">HAZIR</small></div>
+    </section>
+    <div class="lbl">ZAMANLAYICI</div>
+    <div class="presets">
+      <button type="button" data-min="1">1 DK</button>
+      <button type="button" data-min="5">5 DK</button>
+      <button type="button" data-min="10">10 DK</button>
+      <button type="button" data-min="25">25 DK</button>
+    </div>
+    <button id="stopwatch-btn" type="button" class="wide-btn">⏱ KRONOMETRE</button>
+  </aside>
+
+  <!-- Sağ sütun: hava ve döviz -->
+  <aside class="col col-right" aria-label="Hava ve döviz">
+    <section class="blk card weather">
+      <div class="w-top">
+        <span id="w-temp" class="w-temp">–°</span>
+        <div class="w-place"><div id="w-city" class="w-city">—</div><div id="w-desc" class="sub"></div></div>
+      </div>
+      <div class="w-range"><span id="w-min">–°</span><div class="w-bar"><i id="w-dot"></i></div><span id="w-max">–°</span></div>
+    </section>
+    <div class="lbl">HAVA</div>
+    <div id="w-details" class="sub"></div>
+    <div id="w-error" class="data-error" hidden></div>
+
+    <section class="blk fx">
+      <div class="lbl">DÖVİZ <span class="live-dot">● GÜNLÜK</span></div>
+      <div id="fx-list" class="fx-list"></div>
+      <svg id="fx-spark" class="spark" viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div id="fx-date" class="sub"></div>
+      <div id="fx-error" class="data-error" hidden></div>
+    </section>
+  </aside>
+
+  <!-- Orta: altyazı -->
+  <div class="captions" aria-live="polite">
+    <p id="notice" class="notice" hidden></p>
+    <p id="you" class="you"></p>
+    <p id="bot" class="bot"></p>
+  </div>
+
+  <!-- Alt: yazma çubuğu -->
+  <footer class="bottombar">
     <form id="ask" class="ask" autocomplete="off">
-      <input id="ask-text" type="text" maxlength="4000" placeholder="Yazarak sorun…" aria-label="Soru">
+      <button id="btn-talk" class="mic-btn" type="button" title="Konuş (Boşluk)" aria-label="Konuş">◉</button>
+      <span class="prompt">›</span>
+      <input id="ask-text" type="text" maxlength="4000" placeholder="KONUŞ YA DA YAZ" aria-label="Konuş ya da yaz">
+      <span id="wake-hint" class="hint"></span>
     </form>
-    <button id="btn-stop" class="stop" type="button" title="Acil durdurma (Ctrl+Alt+End)" hidden>■ DURDUR</button>
-    <span id="wake-hint" class="hint"></span>
+    <div class="actions">
+      <button id="btn-stop" class="act act-stop" type="button" title="Acil durdurma (Ctrl+Alt+End)" hidden>■ DURDUR</button>
+      <button id="btn-new" class="act act-icon" type="button" title="Yeni sohbet" aria-label="Yeni sohbet">↺</button>
+    </div>
   </footer>
 
   <div id="confirm" class="modal" role="alertdialog" aria-labelledby="confirm-title" hidden>
@@ -95,6 +166,11 @@
         </label>
         <label>Alkış hassasiyeti: <output id="sens-val">5</output><input id="sens" type="range" min="1" max="10" step="1"></label>
         <label>Konuşma hızı: <output id="rate-val">1.1</output><input id="rate" type="range" min="0.8" max="1.4" step="0.05"></label>
+      </section>
+
+      <section>
+        <h3>Ekran</h3>
+        <label>Hava durumu şehri <input id="hud-city" type="text" maxlength="60" placeholder="İstanbul" spellcheck="false"></label>
       </section>
 
       <section>

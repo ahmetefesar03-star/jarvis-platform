@@ -14,7 +14,7 @@ id = "6bfe8b22873941b3b32ed3d46aba85a1"
 CHAT_MODEL = "gpt-4.1"
 VISION_MODEL = "claude-sonnet-4-5-20250929"
 GROQ_MODEL = "llama-3.3-70b-versatile"
-STT_MODEL = "whisper-large-v3-turbo"
+STT_MODEL = "whisper-large-v3"
 TTS_MODEL = "eleven_flash_v2_5"
 
 # Telefon ↔ bilgisayar rölesi (Adım 6). Ücretsiz katmanda SQLite tabanlı Durable Object kullanılır.

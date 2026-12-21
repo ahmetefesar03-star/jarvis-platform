@@ -8,6 +8,7 @@ import { Assistant } from './assistant.js';
 import { disposePc, warmPc } from './pc.js';
 import { RemoteLink } from './remote.js';
 import { speakText } from './voice.js';
+import { rates, systemInfo, weather } from './hud.js';
 
 const ORIGIN = 'app://jarvis';
 const RENDERER_DIR = join(__dirname, 'renderer');
@@ -123,6 +124,9 @@ function registerIpc() {
     log.append({ ts: new Date().toISOString(), skill: 'sistem', tool: 'google_kes', args: 'Google bağlantısı kaldırıldı', decision: 'calistir', ok: true });
     return { ok: true };
   });
+  handle('hud-sistem', () => systemInfo());
+  handle('hud-hava', async (a: { city?: string }) => weather(String(a?.city ?? '')));
+  handle('hud-doviz', () => rates());
   handle('ayar-kaydet', (s: unknown) => ({ settings: store.saveSettings(s) }));
   handle('sor', async (a: { text?: string }) => {
     const text = String(a?.text ?? '').trim().slice(0, 4000);

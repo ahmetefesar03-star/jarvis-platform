@@ -116,6 +116,9 @@ async function readJson(req: Request, max: number): Promise<Record<string, unkno
   try { const v = JSON.parse(text); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; }
 }
 
+/** Whisper'a ipucu: Jarvis'e söylenen sık kelimeler ve uygulama adları doğru yazılsın. */
+export const STT_PROMPT = "Jarvis, haritayı aç. WhatsApp'ı aç, YouTube'da video aç, Spotify'da şarkı çal. Takvimime ekle, mail gönder, hatırlat. TikTok, Instagram, Discord, Steam, Chrome, Google, Netflix, Valorant.";
+
 // ---------- Sohbet ----------
 const chatDownUntil = new Map<string, number>();
 const goodModel = new Map<string, string>();
@@ -278,7 +281,11 @@ const HALLUCINATIONS = [
 export function dropHallucination(text: string): string {
   const t = text.trim();
   const n = t.toLocaleLowerCase('tr-TR').replace(/[.!?…,\s]+$/g, '').trim();
-  return HALLUCINATIONS.some((re) => re.test(n)) ? '' : t;
+  if (HALLUCINATIONS.some((re) => re.test(n))) return '';
+  // Sessizlikte Whisper bazen ipucu metnini aynen geri yazar
+  const words = n.split(/\s+/).filter(Boolean);
+  if (words.length >= 6 && STT_PROMPT.toLocaleLowerCase('tr-TR').includes(words.slice(0, 6).join(' '))) return '';
+  return t;
 }
 
 async function stt(req: Request, env: Env): Promise<Response> {
@@ -292,15 +299,24 @@ async function stt(req: Request, env: Env): Promise<Response> {
   const file = new File([audio], `ses.${ext}`, { type });
 
   if (env.GROQ_KEY) {
-    const fd = new FormData();
-    fd.append('file', file);
-    fd.append('model', env.STT_MODEL || 'whisper-large-v3-turbo');
-    fd.append('language', 'tr');
-    fd.append('response_format', 'json');
-    const up = await fetch((env.GROQ_URL || 'https://api.groq.com/openai/v1') + '/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${env.GROQ_KEY}` }, body: fd }).catch(() => null);
-    if (up && up.ok) {
-      const j = (await up.json().catch(() => ({}))) as { text?: string };
-      return json(200, { text: dropHallucination(String(j.text ?? '')), provider: 'groq' });
+    // En doğru model önce (large-v3), olmazsa hızlı olanı. İpucu metni sık kelimelerin doğru yazılmasını sağlar (eski JARVIS'teki gibi).
+    for (const model of [...new Set([env.STT_MODEL || 'whisper-large-v3', 'whisper-large-v3-turbo'])]) {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('model', model);
+      fd.append('language', 'tr');
+      fd.append('temperature', '0');
+      fd.append('prompt', STT_PROMPT);
+      fd.append('response_format', 'json');
+      const up = await fetch((env.GROQ_URL || 'https://api.groq.com/openai/v1') + '/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${env.GROQ_KEY}` }, body: fd }).catch(() => null);
+      if (up && up.ok) {
+        const j = (await up.json().catch(() => ({}))) as { text?: string };
+        return json(200, { text: dropHallucination(String(j.text ?? '')), provider: 'groq' });
+      }
+      const st = up ? up.status : 0;
+      const detail = up ? (await up.text().catch(() => '')).slice(0, 200) : '';
+      console.error(`STT groq ${model}: ${st} ${detail.replace(/[^\x20-\x7E]/g, ' ')}`);
+      if (!(st === 404 || ((st === 400 || st === 422) && /model/i.test(detail)))) break;
     }
   }
   if (env.ELEVENLABS_KEY) {

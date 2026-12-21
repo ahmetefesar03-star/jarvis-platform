@@ -83,7 +83,7 @@ describe('ayarlar', () => {
     expect(s.wakeMethod).toBe('alkis');
     expect(s.clapSensitivity).toBe(10);
     expect(s.speechRate).toBe(DEFAULT_SETTINGS.speechRate);
-    expect(s.fullAccess).toBe(false);
+    expect(s.fullAccess).toBe(true); // varsayılan: tam yetki (yasaklar ve banka/şifre kuralı yine geçerli)
     expect(s.skills).toEqual({ notlar: false });
   });
 });
@@ -139,7 +139,7 @@ describe('konuşma turu', () => {
     const asked: string[] = [];
     const proxy = fakeProxy([{ text: '', toolCalls: [call('komut_calistir', { komut: 'Remove-Item C:\\x', aciklama: 'x klasörü silinsin mi' })] }, { text: 'Peki, yapmadım.', toolCalls: [] }]);
     const log = new MemoryActionLog();
-    await runTurn({ userText: 'x sil', system: '', registry: createRegistry(), host, settings: DEFAULT_SETTINGS, proxy, confirm: async (q) => { asked.push(q.title); return false; }, log, signal: new AbortController().signal });
+    await runTurn({ userText: 'x sil', system: '', registry: createRegistry(), host, settings: { ...DEFAULT_SETTINGS, fullAccess: false }, proxy, confirm: async (q) => { asked.push(q.title); return false; }, log, signal: new AbortController().signal });
     expect(asked).toEqual(['x klasörü silinsin mi?']);
     expect(ran).toBe(false);
     expect(log.entries[0]).toMatchObject({ decision: 'onay', approved: false, ok: false });

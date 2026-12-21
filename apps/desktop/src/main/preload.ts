@@ -9,6 +9,9 @@ const on = (channel: string) => (cb: (payload: any) => void) => {
 
 contextBridge.exposeInMainWorld('jarvis', {
   durum: () => ipcRenderer.invoke('durum'),
+  hudSistem: () => ipcRenderer.invoke('hud-sistem'),
+  hudHava: (city: string) => ipcRenderer.invoke('hud-hava', { city }),
+  hudDoviz: () => ipcRenderer.invoke('hud-doviz'),
   eslestir: (url: string, code: string) => ipcRenderer.invoke('eslestir', { url, code }),
   eslesmeyiKaldir: () => ipcRenderer.invoke('eslesmeyi-kaldir'),
   ayarKaydet: (s: unknown) => ipcRenderer.invoke('ayar-kaydet', s),

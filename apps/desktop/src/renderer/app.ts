@@ -1,17 +1,18 @@
 import { parseYesNo, SentenceSplitter, StateMachine, type AssistantState, type ActionEntry } from '@jarvis/core';
 import { Orb } from './orb.js';
 import { Microphone, Speaker } from './audio.js';
+import { getCity, hudBrain, hudState, hudVoice, refreshWeather, setCity, startHud, type HudApi } from './hud.js';
 
 type Res<T> = T & { error?: string; stopped?: boolean; kind?: string };
 interface SkillInfo { id: string; ad: string; aciklama: string; risk: string; acik: boolean }
 interface Durum { paired: boolean; proxyUrl: string | null; settings: any; stopShortcut: string; skills: SkillInfo[] }
-interface JarvisApi {
+interface JarvisApi extends HudApi {
   durum(): Promise<Durum>;
   eslestir(url: string, code: string): Promise<Res<{ ok?: boolean }>>;
   eslesmeyiKaldir(): Promise<unknown>;
   ayarKaydet(s: unknown): Promise<Res<{ settings: any }>>;
   sor(text: string): Promise<Res<{ text?: string }>>;
-  ses(text: string): Promise<Res<{ audio?: Uint8Array }>>;
+  ses(text: string): Promise<Res<{ audio?: Uint8Array; engine?: string }>>;
   yaziyaCevir(audio: Uint8Array, mime: string): Promise<Res<{ text?: string }>>;
   onayCevap(id: string, ok: boolean): Promise<unknown>;
   durdur(): Promise<unknown>;
@@ -46,6 +47,7 @@ const mic = new Microphone();
 const speaker = new Speaker(() => mic.ensure(), async (text) => {
   const r = await api.ses(text);
   if (r.error || !r.audio) { if (!r.stopped) notice(r.error ?? 'Ses alınamadı'); return null; }
+  hudVoice(r.engine);
   return r.audio.buffer.slice(r.audio.byteOffset, r.audio.byteOffset + r.audio.byteLength) as ArrayBuffer;
 });
 const orb = new Orb($('orb') as HTMLCanvasElement, () => (sm.state === 'konusuyor' ? speaker.level : mic.level));
@@ -54,8 +56,10 @@ orb.start();
 let durum: Durum | null = null;
 let session: AbortController | null = null; // şu anki konuşma turu
 
+let clapActive = false;
 sm.on((s) => {
   document.body.dataset.state = s;
+  hudState(s, clapActive);
   $('status').textContent = STATUS[s];
   orb.setState(s);
   $('btn-stop').hidden = s === 'uyku';
@@ -255,6 +259,7 @@ function renderSettings() {
   $<HTMLInputElement>('rate').value = String(s.speechRate);
   $('rate-val').textContent = Number(s.speechRate).toFixed(2);
   $<HTMLInputElement>('full-access').checked = Boolean(s.fullAccess);
+  $<HTMLInputElement>('hud-city').value = getCity();
   const box = $('skills');
   box.replaceChildren();
   const RISK: Record<string, string> = { guvenli: 'güvenli', onay: 'onay gerekir', yasak: 'yasak' };
@@ -311,6 +316,8 @@ $('settings-save').addEventListener('click', async () => {
     skills,
   });
   if (r.error) { notice(r.error); return; }
+  const city = $<HTMLInputElement>('hud-city').value.trim();
+  if (city && city !== getCity()) { setCity(city); refreshWeather(api); }
   await refresh();
   $('settings').hidden = true;
   notice('Ayarlar kaydedildi.', 2000);
@@ -413,18 +420,30 @@ async function applyWake() {
   const s = durum?.settings;
   speaker.rate = s?.speechRate ?? 1.1;
   if (s?.wakeMethod === 'alkis') {
-    try { await mic.startClap(s.clapSensitivity); $('wake-hint').textContent = `İki alkış, Boşluk ya da KONUŞ · Durdur: ${durum!.stopShortcut}`; }
-    catch (err) { $('wake-hint').textContent = 'Alkış dinlenemiyor: ' + micError(err); }
+    try { await mic.startClap(s.clapSensitivity); clapActive = true; $('wake-hint').textContent = 'İKİ ALKIŞ / BOŞLUK'; }
+    catch (err) { clapActive = false; $('wake-hint').textContent = 'Alkış dinlenemiyor: ' + micError(err); }
   } else {
     mic.stopClap();
-    $('wake-hint').textContent = `Boşluk ya da KONUŞ · Durdur: ${durum!.stopShortcut}`;
+    clapActive = false;
+    $('wake-hint').textContent = 'BOŞLUK / YAZ';
   }
 }
 
 async function refresh() {
   durum = await api.durum();
   await applyWake();
+  hudBrain(durum.paired);
+  hudState(sm.state, clapActive);
 }
+
+startHud(api, {
+  timerDone: () => { notice('Süre doldu.', 8000); if (!session) { speaker.say('Süre doldu efendim.'); } },
+});
+$('btn-new').addEventListener('click', async () => {
+  await api.unut();
+  $('you').textContent = ''; $('bot').textContent = '';
+  notice('Yeni sohbet başladı.', 2000);
+});
 
 void refresh().then(() => { if (!durum?.paired) openSettings(); });
 

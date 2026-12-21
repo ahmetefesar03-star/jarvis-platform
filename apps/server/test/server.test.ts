@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index.js';
 import { _resetLimits } from '../src/limits.js';
-import { _resetChat, _resetTts, dropHallucination } from '../src/index.js';
+import { _resetChat, _resetTts, dropHallucination, STT_PROMPT } from '../src/index.js';
 import type { Env, KV } from '../src/env.js';
 import { ProxyClient, readSse } from '../../../packages/core/src/index.js';
 
@@ -212,6 +212,23 @@ describe('ses', () => {
     respond = () => new Response('', { status: 401 });
     const t = await pair();
     expect((await (await call('/v1/tts', { method: 'POST', headers: auth(t), json: { text: 'a' } })).json()).error).toMatch(/AZURE_SPEECH_KEY/);
+  });
+  it('STT: en doğru Whisper modeli ve kelime ipucuyla gider; model yoksa hızlı modele geçer', async () => {
+    const sent: { model: unknown; prompt: unknown; temperature: unknown }[] = [];
+    respond = (_u, init) => {
+      const fd = init.body as FormData;
+      sent.push({ model: fd.get('model'), prompt: fd.get('prompt'), temperature: fd.get('temperature') });
+      return fd.get('model') === 'whisper-large-v3' ? new Response('{"error":{"message":"model decommissioned"}}', { status: 400 }) : Response.json({ text: 'Jarvis, Spotify\'da şarkı çal.' });
+    };
+    const t = await pair();
+    const r = await call('/v1/stt', { method: 'POST', headers: { ...auth(t), 'Content-Type': 'audio/webm' }, body: new Uint8Array([1, 2, 3]) });
+    expect(await r.json()).toEqual({ text: 'Jarvis, Spotify\'da şarkı çal.', provider: 'groq' });
+    expect(sent.map((x) => x.model)).toEqual(['whisper-large-v3', 'whisper-large-v3-turbo']);
+    expect(sent[0]).toMatchObject({ prompt: STT_PROMPT, temperature: '0' });
+  });
+  it('STT: sessizlikte ipucu metninin aynen geri gelmesini atar', () => {
+    expect(dropHallucination(STT_PROMPT.slice(0, 60))).toBe('');
+    expect(dropHallucination('Jarvis, haritayı aç')).toBe('Jarvis, haritayı aç');
   });
   it('STT Groq\'a gider, olmazsa ElevenLabs\'e', async () => {
     respond = (url) => (url.includes('groq') ? new Response('', { status: 429 }) : Response.json({ text: ' merhaba jarvis ' }));
