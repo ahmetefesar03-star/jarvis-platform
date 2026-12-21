@@ -25,7 +25,7 @@
   },
   "build": {
     "appId": "com.efe.asistan",
-    "productName": "JARVIS",
+    "productName": "JARVIS Yeni",
     "directories": {
       "output": "release"
     },
@@ -40,7 +40,8 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "JARVIS-Kurulum-${version}.exe"
+      "artifactName": "JARVIS-Kurulum-${version}.exe",
+      "shortcutName": "JARVIS Yeni"
     },
     "publish": [
       {

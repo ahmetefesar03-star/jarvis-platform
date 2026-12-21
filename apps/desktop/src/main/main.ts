@@ -15,7 +15,9 @@ const RENDERER_DIR = join(__dirname, 'renderer');
 /** Acil durdurma: her işlemi anında keser (Ctrl+Shift+Esc Windows Görev Yöneticisi olduğu için kullanılmaz). */
 export const STOP_SHORTCUT = 'CommandOrControl+Alt+End';
 
+// Veriler (sunucu eşleşmesi, ayarlar) her zaman aynı klasörde: kurulum adı "JARVIS Yeni" olsa da önceki eşleşme korunur.
 if (process.env.JARVIS_DATA_DIR) app.setPath('userData', process.env.JARVIS_DATA_DIR);
+else app.setPath('userData', join(app.getPath('appData'), 'JARVIS'));
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 // Yalnızca test: anahtarlığı olmayan Linux'ta Electron'un düz "basic" deposunu kullan (gerçek kurulumda kullanılmaz).
 if (process.platform === 'linux' && process.env.JARVIS_TEST_INSECURE_STORAGE === '1') app.commandLine.appendSwitch('password-store', 'basic');
