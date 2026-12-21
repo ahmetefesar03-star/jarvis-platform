@@ -76,12 +76,24 @@ function notice(text: string, ms = 6000) {
 
 /* ---------- Konuşma akışı ---------- */
 
+/** Ekranda o anki adım ve geçen süre: takılırsa nerede takıldığı görünür. */
+let stepTimer = 0;
+function step(label: string | null) {
+  window.clearInterval(stepTimer);
+  const el = $('activity');
+  if (!label) { el.textContent = ''; return; }
+  const t0 = Date.now();
+  const draw = () => { const sec = Math.floor((Date.now() - t0) / 1000); el.textContent = sec >= 2 ? `${label} · ${sec} SN` : label; };
+  draw();
+  stepTimer = window.setInterval(draw, 500);
+}
+
 let splitter = new SentenceSplitter();
 let spoken = false;
 api.onMetin((d) => {
   if (!session) return;
   $('bot').textContent += d;
-  for (const s of splitter.push(d)) { spoken = true; speaker.say(s); sm.set('konusuyor'); }
+  for (const s of splitter.push(d)) { if (!spoken) step('KONUŞUYOR'); spoken = true; speaker.say(s); sm.set('konusuyor'); }
 });
 
 /** Bir soruyu sunucuya gönderir, cevabı yazar ve cümle cümle seslendirir. */
@@ -91,7 +103,9 @@ async function ask(text: string, signal: AbortSignal): Promise<boolean> {
   splitter = new SentenceSplitter();
   spoken = false;
   sm.set('dusunuyor');
+  step('DÜŞÜNÜYOR');
   const r = await api.sor(text);
+  step(spoken ? 'KONUŞUYOR' : null);
   if (signal.aborted) return false;
   if (r.error) {
     if (!r.stopped) { notice(r.kind === 'auth' ? 'Sunucu eşleşmesi geçersiz; Ayarlar’dan yeniden eşleştirin.' : r.error); }
@@ -103,6 +117,7 @@ async function ask(text: string, signal: AbortSignal): Promise<boolean> {
   if (!spoken && r.text) speaker.say(r.text);
   sm.set('konusuyor');
   await speaker.done();
+  step(null);
   return !signal.aborted;
 }
 
@@ -115,9 +130,11 @@ async function wake() {
   try {
     for (let turn = 0; turn < 8 && !ctl.signal.aborted; turn++) {
       sm.set('dinliyor');
+      step('DİNLİYORUM');
       const rec = await mic.record(ctl.signal, { noSpeechMs: turn === 0 ? 6000 : 5000 });
       if (!rec || ctl.signal.aborted) break;
       sm.set('dusunuyor');
+      step('YAZIYA ÇEVRİLİYOR');
       const stt = await api.yaziyaCevir(rec.audio, rec.mime);
       if (ctl.signal.aborted) break;
       if (stt.error) { if (!stt.stopped) notice(stt.error); break; }
@@ -131,6 +148,7 @@ async function wake() {
   } finally {
     if (session === ctl) session = null;
     sm.reset();
+    step(null);
     mic.level = 0;
   }
 }
@@ -147,7 +165,7 @@ async function typed(text: string) {
   stopLocal();
   const ctl = new AbortController();
   session = ctl;
-  try { await ask(text, ctl.signal); } finally { if (session === ctl) session = null; sm.reset(); }
+  try { await ask(text, ctl.signal); } finally { if (session === ctl) session = null; sm.reset(); step(null); }
 }
 
 /** Arayüzdeki her şeyi keser (ses, kayıt). Ana süreçteki işleri api.durdur keser. */
@@ -157,6 +175,7 @@ function stopLocal() {
   speaker.stop();
   closeConfirm();
   sm.reset();
+  step(null);
 }
 
 api.onDurduruldu(() => { stopLocal(); notice('Durduruldu.', 2500); });

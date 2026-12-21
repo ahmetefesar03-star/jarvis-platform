@@ -1,7 +1,7 @@
 {
   "name": "@jarvis/desktop",
   "productName": "JARVIS",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "author": "Efe",
   "description": "JARVIS masaüstü uygulaması",

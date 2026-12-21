@@ -65,7 +65,7 @@ export class Microphone {
    * Bir cümle kaydeder: konuşma başlayınca kaydı tutar, ~1,1 sn sessizlikte biter (cümle arası kısa duraklamalarda kesmez).
    * Hiç konuşulmazsa (noSpeechMs) null döner. Pencere arka plandayken de çalışır (requestAnimationFrame yerine zamanlayıcı).
    */
-  async record(signal: AbortSignal, { noSpeechMs = 6000, silenceMs = 1100, maxMs = 20000 } = {}): Promise<{ audio: Uint8Array; mime: string } | null> {
+  async record(signal: AbortSignal, { noSpeechMs = 6000, silenceMs = 1100, maxMs = 12000 } = {}): Promise<{ audio: Uint8Array; mime: string } | null> {
     const stream = await this.speechStream();
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
     const rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 48000 });
@@ -143,12 +143,15 @@ export class Speaker {
         let audio: AudioBuffer;
         try { audio = await ctx.decodeAudioData(data.slice(0)); } catch { continue; }
         if (gen !== this.gen) break;
+        if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
         await new Promise<void>((resolve) => {
           const src = ctx.createBufferSource();
           src.buffer = audio;
           src.playbackRate.value = this.rate;
           src.connect(this.analyser!);
-          src.onended = () => resolve();
+          // Güvenlik: "bitti" haberi hiç gelmezse bile sesin süresi dolunca devam et (donmasın)
+          const guard = setTimeout(resolve, (audio.duration / this.rate) * 1000 + 1500);
+          src.onended = () => { clearTimeout(guard); resolve(); };
           this.current = src;
           src.start();
         });
@@ -172,6 +175,7 @@ export class VoiceDetector {
   private floor = 0.004;
   private loudSince = -1;
   private lastVoice = 0;
+  private peak = 0;
 
   push(rms: number, t: number): { silentFor: number } {
     if (t < 300) {
@@ -179,7 +183,9 @@ export class VoiceDetector {
       this.floor = Math.min(0.012, Math.max(0.003, this.floorSum / this.floorN));
       return { silentFor: 0 };
     }
-    const thr = Math.max(0.012, this.floor * 2.5);
+    // Gürültülü odada (fan, müzik) konuşma bitince ses tam düşmez: konuşmanın yavaşça sönen tepesinin dörtte birinin altı da sessizlik sayılır
+    this.peak = Math.max(rms, this.peak * 0.995);
+    const thr = Math.max(0.012, this.floor * 2.5, this.spoke ? this.peak * 0.25 : 0);
     if (rms > thr) {
       if (this.loudSince < 0) this.loudSince = t;
       if (t - this.loudSince >= 120) this.spoke = true;

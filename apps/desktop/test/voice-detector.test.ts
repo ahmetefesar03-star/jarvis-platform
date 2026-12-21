@@ -20,3 +20,11 @@ describe('konuşma algılayıcı', () => {
     expect(run([[300, 0.3], [800, 0.04]]).v.spoke).toBe(true);
   });
 });
+
+describe('gürültülü oda', () => {
+  it('konuşma bitince ortam gürültüsü sürse de sessizliği anlar', () => {
+    const { v, last } = run([[300, 0.004], [1000, 0.2], [1500, 0.03]]);
+    expect(v.spoke).toBe(true);
+    expect(last.silentFor).toBeGreaterThan(1100);
+  });
+});

@@ -54,14 +54,23 @@ export class ProxyClient {
     return { Authorization: `Bearer ${t}`, ...extra };
   }
 
-  private async send(path: string, init: RequestInit): Promise<Response> {
+  /**
+   * İstek gönderir. Sunucu belirli sürede cevaba başlamazsa (başlıklar gelmezse) beklemeyi keser: JARVIS asla sonsuza kadar donmaz.
+   * Süre yalnızca cevabın başlamasına kadardır; akış (uzun cevap) bundan etkilenmez.
+   */
+  private async send(path: string, init: RequestInit, waitMs = SEND_TIMEOUT_MS): Promise<Response> {
     let r: Response;
+    const ctl = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, waitMs);
+    const signal = init.signal ? AbortSignal.any([init.signal, ctl.signal]) : ctl.signal;
     try {
-      r = await this.f(this.base + path, init);
+      r = await this.f(this.base + path, { ...init, signal });
     } catch (err) {
+      if (timedOut && !init.signal?.aborted) throw new ProxyError(`Sunucu ${Math.round(waitMs / 1000)} saniyede cevap vermedi. İnternet ya da sunucu yavaş; tekrar deneyin.`, 'net');
       if ((err as Error)?.name === 'AbortError') throw err;
       throw new ProxyError('Sunucuya ulaşılamadı. İnternet bağlantısını kontrol edin.', 'net');
-    }
+    } finally { clearTimeout(timer); }
     if (r.ok) return r;
     const j = (await r.json().catch(() => ({}))) as { error?: string };
     const msg = j.error || `Sunucu hatası (${r.status})`;
@@ -78,7 +87,7 @@ export class ProxyClient {
       headers: await this.headers({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
       body: JSON.stringify({ messages: req.messages, tools: req.tools, purpose: req.purpose ?? 'sohbet' }),
       signal: req.signal ?? null,
-    });
+    }, 45_000);
     const provider = r.headers.get('x-jarvis-provider') ?? undefined;
     if (!r.body) throw new ProxyError('Sunucu boş cevap verdi.', 'server');
     return { ...(await readSse(r.body, onText)), ...(provider ? { provider } : {}) };
@@ -142,7 +151,12 @@ export function isGoogleAuthUrl(url: string): boolean {
 }
 
 /** OpenAI uyumlu SSE akışını okur. */
-export async function readSse(body: ReadableStream<Uint8Array>, onText?: (d: string) => void): Promise<{ text: string; toolCalls: ToolCall[] }> {
+/** Sunucu, cevaba başlamak için bu kadar bekleyebilir (ms). */
+export const SEND_TIMEOUT_MS = 25_000;
+/** Akan cevapta bu kadar süre hiç parça gelmezse yapay zekâ takılmış sayılır (ms). */
+export const STREAM_IDLE_MS = 30_000;
+
+export async function readSse(body: ReadableStream<Uint8Array>, onText?: (d: string) => void, idleMs = STREAM_IDLE_MS): Promise<{ text: string; toolCalls: ToolCall[] }> {
   const reader = body.getReader();
   const dec = new TextDecoder();
   let buf = '';
@@ -167,7 +181,11 @@ export async function readSse(body: ReadableStream<Uint8Array>, onText?: (d: str
     }
   };
   for (;;) {
-    const { value, done } = await reader.read();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const idle = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new ProxyError(`Yapay zekâ ${Math.round(idleMs / 1000)} saniyedir cevap yazmıyor; takıldı. Tekrar deneyin.`, 'net')), idleMs); });
+    let res: ReadableStreamReadResult<Uint8Array>;
+    try { res = await Promise.race([reader.read(), idle]); } catch (err) { void reader.cancel().catch(() => {}); throw err; } finally { clearTimeout(timer); }
+    const { value, done } = res;
     if (done) break;
     buf += dec.decode(value, { stream: true });
     let nl: number;

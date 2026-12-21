@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  canType, decide, defineSkill, findSensitiveText, isBankHost, MemoryActionLog, parseSettings, readSse, redact,
+  canType, decide, ProxyClient, defineSkill, findSensitiveText, isBankHost, MemoryActionLog, parseSettings, readSse, redact,
   runTurn, SkillRegistry, StateMachine, StopController, DEFAULT_SETTINGS, type Host, type ChatResult, type ChatRequest,
 } from '../src/index.js';
 import { ALL_SKILLS, createRegistry } from '../../skills/src/index.js';
@@ -246,5 +246,24 @@ describe('ses işleme (telefon)', () => {
     expect(String.fromCharCode(...w.slice(0, 4))).toBe('RIFF');
     expect(new DataView(w.buffer).getUint32(24, true)).toBe(SR);
     expect(new DataView(w.buffer).getInt16(48, true)).toBe(-32768);
+  });
+});
+
+describe('donma koruması', () => {
+  it('akan cevap takılırsa bekleme süresi sonunda anlaşılır hata verir', async () => {
+    const stuck = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Mer"}}]}\n\n')); } });
+    const parts: string[] = [];
+    await expect(readSse(stuck, (d) => parts.push(d), 60)).rejects.toThrow(/takıldı/);
+    expect(parts).toEqual(['Mer']);
+  });
+  it('sunucu hiç cevap vermezse sonsuza kadar beklemez', async () => {
+    vi.useFakeTimers();
+    try {
+      const never = (async (_u: string, init: RequestInit) => new Promise((_, rej) => init.signal!.addEventListener('abort', () => rej(Object.assign(new Error('x'), { name: 'AbortError' }))))) as unknown as typeof fetch;
+      const pc = new ProxyClient({ baseUrl: 'https://s.test', token: async () => 't', fetch: never });
+      const p = expect(pc.stt(new Uint8Array(300), 'audio/webm')).rejects.toThrow(/saniyede cevap vermedi/);
+      await vi.advanceTimersByTimeAsync(26_000);
+      await p;
+    } finally { vi.useRealTimers(); }
   });
 });

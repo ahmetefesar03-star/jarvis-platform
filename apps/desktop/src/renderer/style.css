@@ -13,6 +13,9 @@ button.link:hover { color: var(--fg); }
 
 /* ---------- Eski JARVIS HUD düzeni ---------- */
 :root { --col-w: 260px; --col-r: 300px; }
+@media (max-width: 1199px) { :root { --col-w: 210px; --col-r: 230px; } .col-left { left: 16px; } .col-right { right: 16px; } }
+/* Büyük ekranda her şey biraz büyür */
+@media (min-width: 1700px) and (min-height: 860px) { html { font-size: 17px; } :root { --col-w: 300px; --col-r: 340px; } .blk-clock { width: 128px; height: 128px; } .blk-timer { width: 136px; height: 136px; } .mini-ring { width: 82px; height: 82px; } }
 #orb { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
 .lbl { font: 600 0.72rem var(--mono); letter-spacing: 0.38em; color: var(--muted); text-transform: uppercase; margin-top: 10px; }
 .sub { font: 0.72rem var(--mono); letter-spacing: 0.14em; color: #4a626b; text-transform: uppercase; line-height: 1.6; margin-top: 2px; }
@@ -85,6 +88,7 @@ body[data-state="konusuyor"] .status { color: var(--warm); }
 .you { color: #4a626b; font-size: 0.92rem; min-height: 1.3em; }
 .bot { color: #d3dfe3; font-size: 1.05rem; max-height: 6em; overflow-y: auto; min-height: 1.5em; }
 .notice { color: #c9a86a; font-size: 0.8rem; }
+.activity { color: var(--accent); font: 0.72rem var(--mono); letter-spacing: 0.2em; min-height: 1.1em; opacity: 0.85; }
 .notice[hidden] { display: none; }
 
 .bottombar { position: fixed; left: 0; right: 0; bottom: 0; height: 84px; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 0 24px; }
@@ -104,7 +108,7 @@ body[data-state="dinliyor"] .mic-btn { color: var(--accent); text-shadow: 0 0 10
 .act-stop { color: var(--danger); border-color: rgba(224, 100, 90, 0.5); }
 .act[hidden] { display: none; }
 
-@media (max-width: 1099px) {
+@media (max-width: 899px) {
   .col { display: none; }
   .ask { width: min(640px, calc(100vw - 48px)); }
   .actions { position: fixed; top: 64px; right: 16px; bottom: auto; width: auto; }

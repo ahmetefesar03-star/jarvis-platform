@@ -174,13 +174,13 @@ function serveRenderer() {
 function createWindow() {
   Menu.setApplicationMenu(null);
   win = new BrowserWindow({
-    width: 1100, height: 760, minWidth: 420, minHeight: 560, show: false, title: 'JARVIS', backgroundColor: '#05070d',
+    width: 1440, height: 900, minWidth: 420, minHeight: 560, show: false, title: 'JARVIS', backgroundColor: '#05070d',
     icon: join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN + '/')) e.preventDefault(); });
-  win.once('ready-to-show', () => win?.show());
+  win.once('ready-to-show', () => { win?.maximize(); win?.show(); }); // eski JARVIS gibi tam ekran açılır
   win.on('closed', () => { win = null; });
   win.loadURL(ORIGIN + '/index.html');
 }
