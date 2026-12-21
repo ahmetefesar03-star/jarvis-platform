@@ -46,7 +46,8 @@
       {
         "provider": "github",
         "owner": "ahmetefesar03-star",
-        "repo": "jarvis-platform"
+        "repo": "jarvis-platform",
+        "releaseType": "release"
       }
     ]
   }
