@@ -37,7 +37,7 @@ function stamp(): string {
   return `${D} ${M} ${p(d.getUTCDate())} ${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())} GMT+0000 (Coordinated Universal Time)`;
 }
 
-export interface FreeOpts { voice?: string; rate?: string; pitch?: string; timeoutMs?: number; signal?: AbortSignal }
+export interface FreeOpts { voice?: string; rate?: string; pitch?: string; timeoutMs?: number; signal?: AbortSignal; /** İsteğe bağlı vekil (proxy) bağlantısı */ agent?: import('node:http').Agent }
 type EdgeError = Error & { status?: number; serverTime?: number };
 
 function edgeOnce(text: string, o: FreeOpts = {}): Promise<Buffer> {
@@ -48,6 +48,7 @@ function edgeOnce(text: string, o: FreeOpts = {}): Promise<Buffer> {
     const url = `${EDGE_WSS}?TrustedClientToken=${TRUSTED}&Sec-MS-GEC=${secMsGec()}&Sec-MS-GEC-Version=${GEC_VERSION}&ConnectionId=${conn}`;
     const major = CHROMIUM.split('.')[0];
     const ws = new WebSocket(url, {
+      ...(o.agent ? { agent: o.agent } : {}),
       headers: {
         Pragma: 'no-cache',
         'Cache-Control': 'no-cache',
